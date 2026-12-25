@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:pdfrx/pdfrx.dart';
 
+import '../text/page_text.dart';
+
 /// Renders pages of one open PDF to images.
 class PdfSource {
   PdfSource._(this._doc);
@@ -40,6 +42,21 @@ class PdfSource {
     } finally {
       raw.dispose();
     }
+  }
+
+  /// The page's text layer; empty for scanned pages.
+  Future<PageText> text(int index) async {
+    final page = _doc.pages[index];
+    final raw = await page.loadStructuredText();
+    return PageText(raw.fullText, [
+      for (final box in raw.charRects) _fraction(box, page),
+    ]);
+  }
+
+  static ui.Rect _fraction(PdfRect box, PdfPage page) {
+    final r = box.toRect(page: page);
+    return ui.Rect.fromLTRB(r.left / page.width, r.top / page.height,
+        r.right / page.width, r.bottom / page.height);
   }
 
   Future<void> dispose() => _doc.dispose();

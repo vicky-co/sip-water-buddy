@@ -4,15 +4,17 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../notes/notes_store.dart';
 import 'book.dart';
 
 enum ShelfSort { recent, title, added }
 
 /// The shelf: imported PDFs, their covers and reading positions, on disk.
 class LibraryStore extends ChangeNotifier {
-  LibraryStore(this.root);
+  LibraryStore(this.root) : notes = NotesStore(root);
 
   final Directory root;
+  final NotesStore notes;
   final List<Book> _books = [];
   ShelfSort _sort = ShelfSort.recent;
   Future<void> _writes = Future.value();
@@ -40,6 +42,7 @@ class LibraryStore extends ChangeNotifier {
 
   Future<void> load() async {
     await root.create(recursive: true);
+    await notes.load();
     if (!await _index.exists()) return;
     try {
       final list = jsonDecode(await _index.readAsString()) as List;
@@ -73,6 +76,7 @@ class LibraryStore extends ChangeNotifier {
     for (final f in [pdfOf(book), coverOf(book)]) {
       if (await f.exists()) await f.delete();
     }
+    await notes.forgetBook(book.id);
     await save();
   }
 

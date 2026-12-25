@@ -4,10 +4,26 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../dictionary/dictionary.dart';
 import '../library/book.dart';
 import '../library/library_store.dart';
 import '../library/pdf_source.dart';
+import '../notes/notes.dart';
+import '../notes/notes_screen.dart';
+import '../notes/notes_store.dart';
+import '../text/page_text.dart';
 import 'page_turner.dart';
+import 'selection_layer.dart';
+
+final _dictionary = Dictionary();
+
+class _Selection {
+  _Selection(this.page, this.text, this.start, this.end) : anchor = (start, end);
+  final int page;
+  final PageText text;
+  int start, end;
+  final (int, int) anchor; // the word first pressed
+}
 
 class ReaderScreen extends StatefulWidget {
   const ReaderScreen({super.key, required this.store, required this.book});
@@ -30,6 +46,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _chrome = false;
   bool _zoomed = false;
   Size _target = Size.zero; // pixels one page is rendered at
+  final Map<int, ui.Image> _marked = {}; // pages with highlights painted on
+  final Map<int, Future<PageText?>> _texts = {};
+  _Selection? _selection;
+  Future<List<Entry>>? _meaning;
+  int _press = 0; // drops a long press that was superseded while loading
+
+  NotesStore get notes => widget.store.notes;
 
   Book get book => widget.book;
 
@@ -63,6 +86,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     for (final image in _pages.values) {
       image.dispose();
     }
+    for (final image in _marked.values) {
+      image.dispose();
+    }
     _pdf?.dispose();
     _shader?.dispose();
     _zoom.dispose();
@@ -78,6 +104,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final drop = _pages.keys.where((i) => !keep.contains(i)).toList();
     for (final i in drop) {
       _pages.remove(i)!.dispose();
+      _marked.remove(i)?.dispose();
     }
     for (final i in keep) {
       if (!_pages.containsKey(i)) _load(i);
@@ -97,10 +124,256 @@ class _ReaderScreenState extends State<ReaderScreen> {
     setState(() {
       _pages.remove(index)?.dispose();
       _pages[index] = image;
+      _marked.remove(index)?.dispose();
     });
   }
 
+  /// The page image with its highlights, so that they curl with the paper.
+  ui.Image? _image(int index) {
+    final base = _pages[index];
+    if (base == null) return null;
+    final existing = _marked[index];
+    if (existing != null) return existing;
+    final marks =
+        notes.highlights(book.id).where((h) => h.page == index).toList();
+    if (marks.isEmpty) return base;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..drawImage(base, Offset.zero, Paint());
+    for (final h in marks) {
+      // Multiply keeps the black of the text under the colour.
+      final paint = Paint()
+        ..color = highlightColors[h.color]
+        ..blendMode = BlendMode.multiply;
+      for (final r in h.rects) {
+        canvas.drawRect(
+            Rect.fromLTRB(r.left * base.width, r.top * base.height,
+                r.right * base.width, r.bottom * base.height),
+            paint);
+      }
+    }
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(base.width, base.height);
+    picture.dispose();
+    return _marked[index] = image;
+  }
+
+  void _repaintPage(int index) =>
+      setState(() => _marked.remove(index)?.dispose());
+
+  Future<PageText?> _textOf(int page) => _texts[page] ??=
+      _pdf!.text(page).then<PageText?>((t) => t).catchError((Object _) => null);
+
+  /// The page under [position] and the point on it as fractions.
+  (int, Offset, Rect)? _hit(Offset position) {
+    final rects = _turner.currentState?.pageRects() ?? const {};
+    for (final e in rects.entries) {
+      if (!e.value.contains(position)) continue;
+      final p = position - e.value.topLeft;
+      return (e.key, Offset(p.dx / e.value.width, p.dy / e.value.height),
+          e.value);
+    }
+    return null;
+  }
+
+  Future<void> _longPress(Offset position) async {
+    final hit = _hit(position);
+    if (hit == null) return;
+    final (page, point, _) = hit;
+    final press = ++_press;
+    final text = await _textOf(page);
+    if (!mounted || press != _press) return;
+    if (text == null || text.text.trim().isEmpty) {
+      return _say('This page has no selectable text. It may be a scan.');
+    }
+    final index = text.charAt(point);
+    if (index == null) return _clearSelection();
+    final (start, end) = text.wordAt(index);
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selection = _Selection(page, text, start, end);
+      _meaning = null;
+      _chrome = false;
+    });
+  }
+
+  int? _charNear(Offset position) {
+    final s = _selection;
+    final rect = _turner.currentState?.pageRects()[s?.page];
+    if (s == null || rect == null) return null;
+    final p = position - rect.topLeft;
+    return s.text.charAt(Offset(p.dx / rect.width, p.dy / rect.height),
+        slack: 0.08);
+  }
+
+  void _longPressDrag(Offset position) {
+    final s = _selection;
+    final i = _charNear(position);
+    if (s == null || i == null) return;
+    final (from, to) = s.text.wordAt(i);
+    setState(() {
+      s.start = math.min(from, s.anchor.$1);
+      s.end = math.max(to, s.anchor.$2);
+      _meaning = null;
+    });
+  }
+
+  void _moveHandle(bool start, Offset screen) {
+    final s = _selection;
+    final i = _charNear(_zoom.toScene(screen));
+    if (s == null || i == null) return;
+    setState(() {
+      if (start) {
+        s.start = math.min(i, s.end - 1);
+      } else {
+        s.end = math.max(i + 1, s.start + 1);
+      }
+    });
+  }
+
+  void _clearSelection() {
+    _press++;
+    if (_selection == null) return;
+    setState(() {
+      _selection = null;
+      _meaning = null;
+    });
+  }
+
+  /// A tap closes the selection, or selects the highlight under the finger.
+  bool _tapAt(Offset position) {
+    if (_selection != null) {
+      _clearSelection();
+      return true;
+    }
+    final hit = _hit(position);
+    if (hit == null) return false;
+    final (page, point, _) = hit;
+    final mark = notes
+        .highlights(book.id)
+        .where((h) => h.page == page && h.rects.any((r) => r.contains(point)))
+        .firstOrNull;
+    if (mark == null) return false;
+    _textOf(page).then((text) {
+      if (!mounted || text == null || mark.end > text.text.length) return;
+      setState(() {
+        _selection = _Selection(page, text, mark.start, mark.end);
+        _chrome = false;
+      });
+    });
+    return true;
+  }
+
+  Highlight? _highlightAt(_Selection s) => notes
+      .highlights(book.id)
+      .where((h) => h.page == s.page && h.start < s.end && s.start < h.end)
+      .firstOrNull;
+
+  void _highlight(int color) {
+    final s = _selection!;
+    notes.addHighlight(
+      book.id,
+      Highlight(
+        id: '${DateTime.now().microsecondsSinceEpoch}',
+        page: s.page,
+        start: s.start,
+        end: s.end,
+        text: s.text.textFor(s.start, s.end),
+        rects: s.text.rectsFor(s.start, s.end),
+        color: color,
+      ),
+    );
+    _clearSelection();
+    _repaintPage(s.page);
+  }
+
+  void _removeHighlight() {
+    final s = _selection!;
+    final mark = _highlightAt(s);
+    if (mark != null) notes.removeHighlight(book.id, mark);
+    _clearSelection();
+    _repaintPage(s.page);
+  }
+
+  Future<void> _saveWord() async {
+    final s = _selection!;
+    final selected = s.text.textFor(s.start, s.end);
+    final context = s.text.contextFor(s.start, s.end);
+    final entries = await (_meaning ?? _dictionary.lookup(selected))
+        .catchError((Object _) => <Entry>[]);
+    final word = Dictionary.normalize(selected);
+    if (word.isEmpty) return;
+    await notes.saveWord(SavedWord(
+      word: word,
+      meanings: [
+        for (final e in entries)
+          for (final d in e.definitions.take(3))
+            '${e.word == word ? '' : '${e.word}, '}${d.part}: ${d.text}',
+      ],
+      bookId: book.id,
+      bookTitle: book.title,
+      page: s.page,
+      context: context,
+    ));
+    if (!mounted) return;
+    setState(() {});
+    _say('"$word" saved to your dictionary.');
+  }
+
+  void _say(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text(message), duration: const Duration(seconds: 2)));
+  }
+
+  Future<void> _showNotes() async {
+    _clearSelection();
+    final page = await Navigator.of(context).push<int>(MaterialPageRoute(
+      builder: (_) => BookNotesScreen(
+          notes: notes, bookId: book.id, title: book.title),
+    ));
+    if (!mounted) return;
+    for (final image in _marked.values) {
+      image.dispose();
+    }
+    setState(_marked.clear);
+    if (page != null) _goTo(page);
+  }
+
+  Widget _selectionLayer() {
+    final s = _selection!;
+    final page = _turner.currentState?.pageRects()[s.page];
+    if (page == null) return const SizedBox.shrink();
+    Offset onScreen(double x, double y) => MatrixUtils.transformPoint(
+        _zoom.value,
+        page.topLeft + Offset(x * page.width, y * page.height));
+    final selected = s.text.textFor(s.start, s.end);
+    return SelectionLayer(
+      rects: [
+        for (final r in s.text.rectsFor(s.start, s.end))
+          Rect.fromPoints(
+              onScreen(r.left, r.top), onScreen(r.right, r.bottom)),
+      ],
+      text: selected,
+      meaning: _meaning,
+      saved: notes.hasWord(book.id, Dictionary.normalize(selected)),
+      highlighted: _highlightAt(s) != null,
+      onHandle: _moveHandle,
+      onDefine: () {
+        final lookup = _dictionary.lookup(selected);
+        setState(() {
+          _meaning = lookup;
+        });
+      },
+      onSave: _saveWord,
+      onHighlight: _highlight,
+      onRemoveHighlight: _removeHighlight,
+      onClose: _clearSelection,
+    );
+  }
+
   void _goTo(int page) {
+    _clearSelection();
     setState(() => book.page = page.clamp(0, book.pageCount - 1));
     widget.store.save();
   }
@@ -136,6 +409,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         math.min(box.maxHeight * dpr * 1.5, 3000),
       );
       if (target != _target) {
+        _selection = null;
         _target = target;
         _loading.clear();
         for (final i in _pages.keys.toList()) {
@@ -155,23 +429,41 @@ class _ReaderScreenState extends State<ReaderScreen> {
               final zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01;
               if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
             },
-            child: IgnorePointer(
-              ignoring: _zoomed,
-              child: PageTurner(
-                key: _turner,
-                pageCount: book.pageCount,
-                pageAspect: _pdf!.aspectOf(book.page),
-                image: (i) => _pages[i],
-                spread: PageTurner.spreadOfPage(book.page, two),
-                onSpreadChanged: (s) => _goTo(PageTurner.firstPageOf(s, two)),
-                shader: _shader!,
-                twoPages: two,
-                rightToLeft: book.rightToLeft,
-                onCenterTap: () => setState(() => _chrome = !_chrome),
-              ),
+            child: PageTurner(
+              key: _turner,
+              pageCount: book.pageCount,
+              pageAspect: _pdf!.aspectOf(book.page),
+              image: _image,
+              spread: PageTurner.spreadOfPage(book.page, two),
+              onSpreadChanged: (s) => _goTo(PageTurner.firstPageOf(s, two)),
+              shader: _shader!,
+              twoPages: two,
+              rightToLeft: book.rightToLeft,
+              onCenterTap: () => setState(() => _chrome = !_chrome),
+              canTurn: !_zoomed,
+              onTurnStart: _clearSelection,
+              onTapAt: _tapAt,
+              onLongPressAt: _longPress,
+              onLongPressDrag: _longPressDrag,
             ),
           ),
         ),
+        // A ribbon hanging over a bookmarked page.
+        if (!_chrome && notes.isBookmarked(book.id, book.page))
+          const Positioned(
+            top: 0,
+            right: 12,
+            child: IgnorePointer(
+              child: Icon(Icons.bookmark, size: 40, color: Color(0xDDD84B3A)),
+            ),
+          ),
+        if (_selection != null)
+          Positioned.fill(
+            child: ListenableBuilder(
+              listenable: _zoom,
+              builder: (_, _) => _selectionLayer(),
+            ),
+          ),
         if (_zoomed)
           Positioned(
             right: 16,
@@ -200,6 +492,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
         foregroundColor: Colors.white,
         title: Text(book.title, overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: notes.isBookmarked(book.id, book.page)
+                ? 'Remove bookmark'
+                : 'Bookmark this page',
+            icon: Icon(notes.isBookmarked(book.id, book.page)
+                ? Icons.bookmark
+                : Icons.bookmark_add_outlined),
+            onPressed: () {
+              notes.toggleBookmark(book.id, book.page);
+              setState(() {});
+            },
+          ),
+          IconButton(
+            tooltip: 'Highlights, bookmarks, words',
+            icon: const Icon(Icons.format_quote),
+            onPressed: _showNotes,
+          ),
           IconButton(
             tooltip: book.rightToLeft
                 ? 'Bound on the right (manga)'

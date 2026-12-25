@@ -24,6 +24,11 @@ class PageTurner extends StatefulWidget {
     this.twoPages = false,
     this.rightToLeft = false,
     this.onCenterTap,
+    this.canTurn = true,
+    this.onTurnStart,
+    this.onTapAt,
+    this.onLongPressAt,
+    this.onLongPressDrag,
   });
 
   final int pageCount;
@@ -35,6 +40,14 @@ class PageTurner extends StatefulWidget {
   final bool twoPages;
   final bool rightToLeft;
   final VoidCallback? onCenterTap;
+
+  /// False while zoomed in, when dragging pans the page instead.
+  final bool canTurn;
+  final VoidCallback? onTurnStart;
+
+  /// Returns true if the tap was used, so it neither turns nor toggles.
+  final bool Function(Offset position)? onTapAt;
+  final ValueChanged<Offset>? onLongPressAt, onLongPressDrag;
 
   static int spreadCount(int pages, bool two) => two ? pages ~/ 2 + 1 : pages;
   static int spreadOfPage(int page, bool two) => two ? (page + 1) ~/ 2 : page;
@@ -90,6 +103,22 @@ class PageTurnerState extends State<PageTurner>
     _spine = Offset(x, (box.height - h) / 2);
   }
 
+  /// Where each visible page lies, by page index.
+  Map<int, Rect> pageRects() {
+    if (_page.isEmpty) return const {};
+    final onSpineSide = widget.rightToLeft
+        ? (_spine - Offset(_page.width, 0)) & _page
+        : _spine & _page;
+    final otherSide = widget.rightToLeft
+        ? _spine & _page
+        : (_spine - Offset(_page.width, 0)) & _page;
+    final first = widget.twoPages ? widget.spread * 2 : widget.spread;
+    return {
+      if (first < widget.pageCount) first: onSpineSide,
+      if (widget.twoPages && first > 0) first - 1: otherSide,
+    };
+  }
+
   /// Canvas position to page coordinates (always as if bound on the left).
   Offset _toPage(Offset p) {
     final q = p - _spine;
@@ -114,6 +143,7 @@ class PageTurnerState extends State<PageTurner>
   }
 
   void _dragStart(DragStartDetails d) {
+    widget.onTurnStart?.call();
     if (_anim.isAnimating) _finish();
     _direction = 0;
     _cornerY =
@@ -149,6 +179,7 @@ class PageTurnerState extends State<PageTurner>
   void turn(int direction) {
     if (_anim.isAnimating) _finish();
     if (!_canTurn(direction) || _page.isEmpty) return;
+    widget.onTurnStart?.call();
     _direction = direction;
     _cornerY = _page.height;
     _corner = direction > 0 ? _rest : _turned;
@@ -187,12 +218,13 @@ class PageTurnerState extends State<PageTurner>
   }
 
   void _tap(TapUpDetails d) {
+    if (widget.onTapAt?.call(d.localPosition) ?? false) return;
     final box = context.size!;
     var x = d.localPosition.dx / box.width;
     if (widget.rightToLeft) x = 1 - x;
-    if (x > 0.7) {
+    if (x > 0.7 && widget.canTurn) {
       turn(1);
-    } else if (x < 0.3) {
+    } else if (x < 0.3 && widget.canTurn) {
       turn(-1);
     } else {
       widget.onCenterTap?.call();
@@ -228,10 +260,16 @@ class PageTurnerState extends State<PageTurner>
           : CurlGeometry.flat(_page);
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: _dragStart,
-        onHorizontalDragUpdate: _dragUpdate,
-        onHorizontalDragEnd: _dragEnd,
+        onHorizontalDragStart: widget.canTurn ? _dragStart : null,
+        onHorizontalDragUpdate: widget.canTurn ? _dragUpdate : null,
+        onHorizontalDragEnd: widget.canTurn ? _dragEnd : null,
         onTapUp: _tap,
+        onLongPressStart: widget.onLongPressAt == null
+            ? null
+            : (d) => widget.onLongPressAt!(d.localPosition),
+        onLongPressMoveUpdate: widget.onLongPressDrag == null
+            ? null
+            : (d) => widget.onLongPressDrag!(d.localPosition),
         child: CustomPaint(
           size: constraints.biggest,
           painter: _CurlPainter(

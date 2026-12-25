@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -11,6 +13,10 @@ import 'shelf/shelf_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await pdfrxFlutterInitialize();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(['WordNet 3.0'],
+        await rootBundle.loadString('assets/dictionary/LICENSE.txt'));
+  });
   final docs = await getApplicationDocumentsDirectory();
   final store = LibraryStore(Directory(p.join(docs.path, 'pagely')));
   await store.load();

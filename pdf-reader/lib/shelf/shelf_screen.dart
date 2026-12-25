@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import '../library/book.dart';
 import '../library/library_store.dart';
 import '../library/pdf_source.dart';
+import '../notes/notes_screen.dart';
 import '../reader/reader_screen.dart';
+import 'dictionary_screen.dart';
 
 /// Home: books standing on wooden shelves.
 class ShelfScreen extends StatefulWidget {
@@ -54,7 +56,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
     }
   }
 
-  Future<void> _open(Book book) async {
+  Future<void> _open(Book book, {int? page}) async {
+    if (page != null) book.page = page;
     book.opened = DateTime.now();
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ReaderScreen(store: store, book: book),
@@ -69,6 +72,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(title: Text(book.title, maxLines: 2)),
           for (final (id, icon, label) in [
+            ('notes', Icons.format_quote, 'Highlights, bookmarks, words'),
             ('rename', Icons.edit_outlined, 'Rename'),
             ('delete', Icons.delete_outline, 'Remove from shelf'),
           ])
@@ -81,7 +85,13 @@ class _ShelfScreenState extends State<ShelfScreen> {
       ),
     );
     if (!mounted || action == null) return;
-    if (action == 'rename') {
+    if (action == 'notes') {
+      final page = await Navigator.of(context).push<int>(MaterialPageRoute(
+        builder: (_) => BookNotesScreen(
+            notes: store.notes, bookId: book.id, title: book.title),
+      ));
+      if (page != null && mounted) await _open(book, page: page);
+    } else if (action == 'rename') {
       var text = book.title;
       final name = await showDialog<String>(
         context: context,
@@ -105,6 +115,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
       if (name != null && name.isNotEmpty) {
         book.title = name;
         await store.save();
+        await store.notes.renameBook(book.id, name);
       }
     } else {
       final sure = await showDialog<bool>(
@@ -112,7 +123,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
         builder: (context) => AlertDialog(
           title: const Text('Remove this book?'),
           content: const Text(
-              'The copy inside the app is deleted. Your original file stays.'),
+              'The copy inside the app is deleted, with its highlights and '
+              'bookmarks. Your original file and saved words stay.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -136,6 +148,22 @@ class _ShelfScreenState extends State<ShelfScreen> {
         foregroundColor: const Color(0xFFF6E7CF),
         title: const Text('Bookshelf'),
         actions: [
+          IconButton(
+            tooltip: 'My dictionary',
+            icon: const Icon(Icons.menu_book),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => DictionaryScreen(
+                store: store,
+                onOpen: (book, page) => _open(book, page: page),
+              ),
+            )),
+          ),
+          IconButton(
+            tooltip: 'Licences',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () =>
+                showLicensePage(context: context, applicationName: 'Pagely'),
+          ),
           PopupMenuButton<ShelfSort>(
             icon: const Icon(Icons.sort),
             tooltip: 'Sort',

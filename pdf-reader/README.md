@@ -12,6 +12,16 @@ in the spirit of SideBooks. It is a separate Flutter project and shares no code 
 - **Two pages** side by side in landscape, with the cover on its own.
 - **Right-to-left binding** for manga and other right-bound books, set per book.
 - Resumes at your last page, with a page slider (tap the middle) and pinch zoom.
+- **Bookmarks**: tap the middle of a page, then the ribbon.
+- **Highlights** in four colours: long-press a word, drag the handles to cover more, pick a colour.
+  Tap a highlight to recolour or remove it.
+- **Meaning** of a word or short phrase, shown on the page, from a bundled offline English dictionary.
+- **Dictionary**: save words with their meanings. Each book has its own list, and the shelf has one
+  for all books, with the book, page and sentence each word came from.
+- One screen per book lists its highlights, bookmarks and words; tap one to jump there.
+  Open it from the reader's top bar or by long-pressing the book.
+
+Highlighting and meanings need a PDF with a text layer; scanned pages have none.
 
 ## Run it
 
@@ -38,10 +48,17 @@ flutter test
 | `shaders/page_curl.frag` | The paper: a page wrapped around a cylinder, with shading and shadows |
 | `lib/reader/curl_geometry.dart` | Where the page folds for a given finger position |
 | `lib/reader/page_turner.dart` | Gestures and turn animation |
-| `lib/shelf/` | Bookshelf screen |
+| `lib/shelf/` | Bookshelf and all-books dictionary |
+| `lib/notes/`, `lib/text/` | Bookmarks, highlights, saved words and text selection |
+| `lib/dictionary/`, `tool/build_dictionary.py` | Offline dictionary and how its assets are built |
 | `lib/library/` | Imported files, reading positions, PDF rendering (PDFium via `pdfrx`) |
 
 ## Not yet
 
-Folders on the shelf, zip/cbz comics, "Open with" from other apps, bookmarks, text search,
+Folders on the shelf, zip/cbz comics, "Open with" from other apps, text search, OCR, other dictionary languages,
 an app icon, and release signing.
+
+## Credits
+
+Meanings come from [WordNet 3.0](https://wordnet.princeton.edu/), Copyright Princeton University;
+its licence is in `assets/dictionary/LICENSE.txt`.
