@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ai/chat_screen.dart';
+import '../ai/floating_window.dart';
 import '../dictionary/dictionary.dart';
 import '../library/book.dart';
 import '../library/library_store.dart';
@@ -58,6 +59,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Timer? _reading; // counts a page as read once it has stayed on screen
   int? _timedPage;
 
+  bool _asking = false; // the AI window is open
+  String? _quote; // what it was opened to ask about
+  final _window = GlobalKey<FloatingWindowState>();
+  final _chat = GlobalKey<ChatScreenState>();
+
   NotesStore get notes => widget.store.notes;
 
   void _timeReading(bool two) {
@@ -76,20 +82,40 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
   }
 
-  Future<void> _askAi([String? selection]) async {
+  /// Opens the AI window over the page, or brings it back.
+  void _askAi([String? selection]) {
     _clearSelection();
     book.read.add(book.page);
+    _window.currentState?.restore();
+    if (selection != null) _chat.currentState?.quote(selection);
+    setState(() {
+      _asking = true;
+      _quote = selection;
+      _chrome = false;
+    });
+  }
+
+  void _closeAi() => setState(() {
+        _asking = false;
+        _quote = null;
+      });
+
+  Widget _aiWindow() {
     final pdf = _pdf!;
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ChatScreen(
+    return FloatingWindow(
+      key: _window,
+      title: 'Ask AI',
+      onClose: _closeAi,
+      child: ChatScreen(
+        key: _chat,
         store: widget.store,
         book: book,
-        selection: selection,
+        selection: _quote,
         extractPages: () async => [
           for (var i = 0; i < pdf.pageCount; i++) (await pdf.text(i)).text,
         ],
       ),
-    ));
+    );
   }
 
   Book get book => widget.book;
@@ -475,8 +501,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_asking,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeAi(); // back closes the AI window first
+      },
+      child: _page(),
+    );
+  }
+
+  Widget _page() {
     return Scaffold(
       backgroundColor: const Color(0xFF1E1A17),
+      // The keyboard moves the AI window, not the pages.
+      resizeToAvoidBottomInset: false,
       body: _error != null
           ? Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -574,6 +612,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           ),
         if (_chrome) ...[_topBar(), _bottomBar()],
+        if (_asking) _aiWindow(),
       ]);
     });
   }

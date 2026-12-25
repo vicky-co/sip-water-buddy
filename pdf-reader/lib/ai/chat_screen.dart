@@ -8,8 +8,9 @@ import 'api_key.dart';
 import 'book_chat.dart';
 import 'claude_app.dart';
 import 'connect_screen.dart';
+import 'voice.dart';
 
-/// A conversation about one book.
+/// A conversation about one book, filling whatever it is put in.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
@@ -20,6 +21,7 @@ class ChatScreen extends StatefulWidget {
     this.keys = const ApiKeyStore(),
     this.client,
     this.share = shareWithClaudeApp,
+    this.voice = const VoiceInput(),
   });
 
   final LibraryStore store;
@@ -30,12 +32,13 @@ class ChatScreen extends StatefulWidget {
   /// Replaces the real client in tests.
   final AiClient Function(AiProvider provider, String key)? client;
   final Future<bool> Function(String text) share;
+  final VoiceInput voice;
 
   @override
-  State<ChatScreen> createState() => _ChatScreenState();
+  State<ChatScreen> createState() => ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   late final BookFiles _files =
       BookFiles(widget.store.root, widget.book.id);
@@ -44,6 +47,7 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _key;
   bool _wholeBook = false; // chosen afresh, with a warning, each time
   bool _busy = false;
+  bool _listening = false;
   String _answer = '';
   String? _error, _usage;
   AiClient? _client;
@@ -67,10 +71,38 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.selection != null) {
-      _input.text = 'About "${widget.selection}": ';
-    }
+    if (widget.selection != null) quote(widget.selection!);
     _load();
+  }
+
+  /// Starts a question about text selected on the page.
+  void quote(String selection) => _input.text = 'About "$selection": ';
+
+  /// Speaks a question into the box, to be checked before sending.
+  Future<void> _speak() async {
+    if (_listening) return widget.voice.stop();
+    final typed = _input.text.trim();
+    void show(String heard) {
+      if (!mounted) return;
+      _input.text = [typed, heard].where((s) => s.isNotEmpty).join(' ');
+    }
+
+    setState(() {
+      _listening = true;
+      _error = null;
+    });
+    try {
+      show(await widget.voice.listen(show));
+    } on VoiceException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+    if (mounted) setState(() => _listening = false);
+  }
+
+  /// A one-tap question: sent at once if connected, else put in the box.
+  void _suggest(String question) {
+    _input.text = question;
+    _send();
   }
 
   Future<void> _load() async {
@@ -91,6 +123,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    if (_listening) widget.voice.cancel();
     _stream?.cancel();
     _client?.close();
     _input.dispose();
@@ -282,29 +315,33 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     final pages = _pages;
     final noText = pages != null && pages.every((p) => p.trim().isEmpty);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Ask $_name'),
-        actions: [
-          if (_turns.isNotEmpty && !_busy)
-            IconButton(
-              tooltip: 'Clear conversation',
-              icon: const Icon(Icons.delete_sweep_outlined),
-              onPressed: () {
-                setState(() => _turns = []);
-                _files.save(_provider, _turns);
-              },
+    return Material(
+      child: LayoutBuilder(builder: (context, box) {
+        // With the keyboard up there is only room for the conversation.
+        final roomy = box.maxHeight >= 340;
+        return Column(children: [
+          Row(children: [
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text('Ask $_name',
+                  style: Theme.of(context).textTheme.titleMedium),
             ),
-          IconButton(
-            tooltip: 'Connection and model',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: _busy ? null : _connect,
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(children: [
-          if (pages != null && !noText)
+            if (_turns.isNotEmpty && !_busy)
+              IconButton(
+                tooltip: 'Clear conversation',
+                icon: const Icon(Icons.delete_sweep_outlined),
+                onPressed: () {
+                  setState(() => _turns = []);
+                  _files.save(_provider, _turns);
+                },
+              ),
+            IconButton(
+              tooltip: 'Connection and model',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: _busy ? null : _connect,
+            ),
+          ]),
+          if (roomy && pages != null && !noText)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Wrap(spacing: 8, children: [
@@ -347,6 +384,29 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           if (_usage != null)
             Text(_usage!, style: Theme.of(context).textTheme.bodySmall),
+          if (roomy && !_busy && !_listening)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(children: [
+                for (final (label, question) in const [
+                  ('Explain this page', 'Explain the page I am on.'),
+                  ('Summarise', 'Summarise what I have read so far.'),
+                  ('Quiz me', 'Ask me one question at a time to check I '
+                      'understood what I have read.'),
+                  ('Simpler', 'Say that again more simply.'),
+                ])
+                  if (label != 'Simpler' || _turns.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ActionChip(
+                        label: Text(label),
+                        onPressed:
+                            pages == null ? null : () => _suggest(question),
+                      ),
+                    ),
+              ]),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
             child: Row(children: [
@@ -354,9 +414,21 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: TextField(
                   controller: _input,
                   minLines: 1,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                      hintText: 'Ask anything', border: OutlineInputBorder()),
+                  maxLines: roomy ? 4 : 2,
+                  decoration: InputDecoration(
+                    hintText: _listening ? 'Listening\u2026' : 'Ask anything',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                    suffixIcon: IconButton(
+                      tooltip: _listening ? 'Stop listening' : 'Speak',
+                      icon: Icon(
+                          _listening ? Icons.stop : Icons.mic_none_outlined),
+                      color: _listening
+                          ? Theme.of(context).colorScheme.error
+                          : null,
+                      onPressed: _busy ? null : _speak,
+                    ),
+                  ),
                 ),
               ),
               IconButton(
@@ -369,7 +441,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             _client?.close();
                             _fail('Stopped.');
                           })
-                    : (pages == null || _key == null ? null : _send),
+                    : (pages == null || _key == null || _listening
+                        ? null
+                        : _send),
               ),
             ]),
           ),
@@ -382,8 +456,8 @@ class _ChatScreenState extends State<ChatScreen> {
               onPressed: pages == null || _busy ? null : _sendToClaudeApp,
             ),
           ]),
-        ]),
-      ),
+        ]);
+      }),
     );
   }
 

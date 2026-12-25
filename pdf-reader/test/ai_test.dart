@@ -8,6 +8,8 @@ import 'package:pagely/ai/book_chat.dart';
 import 'package:pagely/ai/chat_screen.dart';
 import 'package:pagely/ai/claude_app.dart';
 import 'package:pagely/ai/claude_client.dart';
+import 'package:pagely/ai/floating_window.dart';
+import 'package:pagely/ai/voice.dart';
 import 'package:pagely/ai/gemini_client.dart';
 import 'package:pagely/ai/openai_client.dart';
 import 'package:pagely/library/book.dart';
@@ -21,6 +23,19 @@ class MemoryKeys extends ApiKeyStore {
   Future<void> write(AiProvider p, String key) async => values[p] = key;
   @override
   Future<void> delete(AiProvider p) async => values.remove(p);
+}
+
+class FakeVoice extends VoiceInput {
+  String? failure;
+  @override
+  Future<String> listen(void Function(String) onPartial) async {
+    if (failure != null) throw VoiceException(failure!);
+    onPartial('who is');
+    return 'who is the keeper';
+  }
+
+  @override
+  Future<void> cancel() async {}
 }
 
 List<String> data(List<Map<String, dynamic>> events) =>
@@ -205,6 +220,43 @@ void main() {
     });
   });
 
+  testWidgets('the window drags, resizes and shrinks, keeping its content',
+      (tester) async {
+    var closed = false;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Stack(children: [
+          FloatingWindow(
+            title: 'Ask AI',
+            onClose: () => closed = true,
+            child: const Material(child: TextField()),
+          ),
+        ]),
+      ),
+    ));
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'half typed');
+    final before = tester.getRect(field);
+
+    await tester.drag(find.text('Ask AI'), const Offset(-100, -50));
+    await tester.pump();
+    expect(tester.getRect(field).left, lessThan(before.left));
+
+    final width = tester.getSize(field).width;
+    await tester.drag(find.byKey(const Key('resize')), const Offset(-80, 0));
+    await tester.pump();
+    expect(tester.getSize(field).width, greaterThan(width));
+
+    await tester.tap(find.byTooltip('Minimise'));
+    await tester.pump();
+    expect(field, findsNothing);
+    await tester.tap(find.byTooltip('Open Ask AI'));
+    await tester.pump();
+    expect(find.text('half typed'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    expect(closed, isTrue);
+  });
+
   group('chat screen', () {
     late Directory dir;
     late LibraryStore store;
@@ -214,6 +266,7 @@ void main() {
     late List<String> shared;
     var installed = true;
     var connected = true;
+    final voice = FakeVoice();
 
     Future<void> settle(WidgetTester tester) async {
       for (var i = 0; i < 5; i++) {
@@ -239,6 +292,7 @@ void main() {
           store: store,
           book: Book(id: 'b', title: 'T', page: 1, read: {0}),
           keys: connected ? MemoryKeys() : (MemoryKeys()..values.clear()),
+          voice: voice,
           share: (text) async {
             shared.add(text);
             return installed;
@@ -331,6 +385,30 @@ void main() {
       expect(shared.last, contains('words of page 50'));
       expect(find.textContaining('Could not open'), findsOneWidget);
       connected = installed = true;
+    });
+
+    testWidgets('a spoken question fills the box and waits to be sent',
+        (tester) async {
+      await open(tester);
+      await tester.tap(find.byTooltip('Speak'));
+      await settle(tester);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'who is the keeper');
+      expect(sent, isEmpty);
+
+      voice.failure = 'No offline speech';
+      await tester.tap(find.byTooltip('Speak'));
+      await settle(tester);
+      expect(find.text('No offline speech'), findsOneWidget);
+      voice.failure = null;
+    });
+
+    testWidgets('a ready question is sent with one tap', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Explain this page'));
+      await settle(tester);
+      expect(jsonEncode(sent.single), contains('Explain the page I am on.'));
+      expect(find.text('An answer'), findsOneWidget);
     });
 
     testWidgets('the whole PDF is sent only after confirming', (tester) async {

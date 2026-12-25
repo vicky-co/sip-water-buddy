@@ -28,6 +28,9 @@ in the spirit of SideBooks. It is a separate Flutter project and shares no code 
   and you can switch that off), and what you ask: your question, that assistant's conversation, the
   shared page text and your page number (only to the assistant selected). The key goes to its own
   provider. **Send to Claude app** hands the same kind of text to that app. Android backup and device transfer are turned off, so uninstalling loses the library.
+- The AI opens in a floating window over the page: drag it, resize it from the top left corner,
+  or shrink it to a bubble. Speak a question (Android's on-device recognition only, Android 12+),
+  or tap a ready one.
 - **Send to Claude app** (Android): opens your question and pages in the installed Claude app, on
   your own Claude plan, with no API key. You choose the pages read or the whole PDF each time.
 - One screen per book lists its highlights, bookmarks and words; tap one to jump there.
