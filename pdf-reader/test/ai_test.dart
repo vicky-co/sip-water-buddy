@@ -229,7 +229,12 @@ void main() {
           FloatingWindow(
             title: 'Ask AI',
             onClose: () => closed = true,
-            child: const Material(child: TextField()),
+            builder: (context, titleBar) => Material(
+              child: Column(children: [
+                titleBar(const Text('Ask AI'), const []),
+                const TextField(),
+              ]),
+            ),
           ),
         ]),
       ),

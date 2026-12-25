@@ -106,11 +106,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
       key: _window,
       title: 'Ask AI',
       onClose: _closeAi,
-      child: ChatScreen(
+      builder: (context, titleBar) => ChatScreen(
         key: _chat,
         store: widget.store,
         book: book,
         selection: _quote,
+        titleBar: titleBar,
         extractPages: () async => [
           for (var i = 0; i < pdf.pageCount; i++) (await pdf.text(i)).text,
         ],

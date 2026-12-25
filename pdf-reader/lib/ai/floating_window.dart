@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+/// Builds the window's title bar, which drags it, around [title] and [actions].
+typedef TitleBar = Widget Function(Widget title, List<Widget> actions);
+
 /// A window over the page that can be dragged by its title bar, resized from
 /// its corner and shrunk to a bubble. Belongs in a [Stack] that fills the
 /// screen. The child keeps its state while shrunk.
@@ -10,12 +13,12 @@ class FloatingWindow extends StatefulWidget {
     super.key,
     required this.title,
     required this.onClose,
-    required this.child,
+    required this.builder,
   });
 
   final String title;
   final VoidCallback onClose;
-  final Widget child;
+  final Widget Function(BuildContext context, TitleBar titleBar) builder;
 
   @override
   State<FloatingWindow> createState() => FloatingWindowState();
@@ -45,7 +48,7 @@ class FloatingWindowState extends State<FloatingWindow> {
               _margin,
         );
         final wanted = _size ??
-            Size(360, math.max(_minHeight, box.maxHeight * 0.6));
+            Size(360, math.max(_minHeight, box.maxHeight * 0.55));
         final size = Size(
           wanted.width.clamp(math.min(_minWidth, room.width), room.width),
           wanted.height.clamp(math.min(_minHeight, room.height), room.height),
@@ -66,14 +69,18 @@ class FloatingWindowState extends State<FloatingWindow> {
             child: Offstage(
               offstage: _small,
               child: Material(
-                elevation: 12,
+                elevation: 6,
+                shadowColor: const Color(0x66000000),
                 clipBehavior: Clip.antiAlias,
-                borderRadius: BorderRadius.circular(16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: const BorderSide(color: Color(0x14000000)),
+                ),
                 child: Stack(children: [
-                  Column(children: [
-                    _titleBar(at, size, inside),
-                    Expanded(child: widget.child),
-                  ]),
+                  widget.builder(
+                      context,
+                      (title, actions) =>
+                          _titleBar(at, size, inside, title, actions)),
                   // Dragging the top left corner resizes, holding the
                   // opposite corner still.
                   Positioned(
@@ -95,8 +102,9 @@ class FloatingWindowState extends State<FloatingWindow> {
                                 size.height - next.height);
                       }),
                       child: const Padding(
-                        padding: EdgeInsets.all(10),
-                        child: Icon(Icons.open_in_full, size: 18),
+                        padding: EdgeInsets.fromLTRB(9, 9, 12, 12),
+                        child: Icon(Icons.north_west,
+                            size: 13, color: Color(0x4D000000)),
                       ),
                     ),
                   ),
@@ -108,7 +116,8 @@ class FloatingWindowState extends State<FloatingWindow> {
             Positioned(
               right: 16,
               bottom: 24 + media.padding.bottom,
-              child: FloatingActionButton(
+              child: FloatingActionButton.small(
+                elevation: 2,
                 tooltip: 'Open ${widget.title}',
                 onPressed: restore,
                 child: const Icon(Icons.auto_awesome),
@@ -119,34 +128,32 @@ class FloatingWindowState extends State<FloatingWindow> {
     );
   }
 
-  Widget _titleBar(Offset at, Size size, Offset Function(Offset) inside) {
+  Widget _titleBar(Offset at, Size size, Offset Function(Offset) inside,
+      Widget title, List<Widget> actions) {
+    Widget button(String tooltip, IconData icon, VoidCallback onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          visualDensity: VisualDensity.compact,
+          iconSize: 18,
+          icon: Icon(icon),
+          onPressed: onPressed,
+        );
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onPanUpdate: (d) => setState(() {
         _size = size;
         _at = inside(at + d.delta);
       }),
-      child: ColoredBox(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(32, 4, 4, 0),
         child: Row(children: [
-          const SizedBox(width: 44),
-          Expanded(
-            child: Text(widget.title,
-                style: Theme.of(context).textTheme.titleSmall),
-          ),
-          IconButton(
-            tooltip: 'Minimise',
-            icon: const Icon(Icons.remove),
-            onPressed: () {
-              FocusManager.instance.primaryFocus?.unfocus();
-              setState(() => _small = true);
-            },
-          ),
-          IconButton(
-            tooltip: 'Close',
-            icon: const Icon(Icons.close),
-            onPressed: widget.onClose,
-          ),
+          Expanded(child: title),
+          ...actions,
+          button('Minimise', Icons.remove, () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            setState(() => _small = true);
+          }),
+          button('Close', Icons.close, widget.onClose),
         ]),
       ),
     );

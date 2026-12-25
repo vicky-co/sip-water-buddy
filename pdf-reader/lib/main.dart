@@ -14,8 +14,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await pdfrxFlutterInitialize();
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(['WordNet 3.0'],
-        await rootBundle.loadString('assets/dictionary/LICENSE.txt'));
+    yield LicenseEntryWithLineBreaks([
+      'WordNet 3.0',
+    ], await rootBundle.loadString('assets/dictionary/LICENSE.txt'));
   });
   final docs = await getApplicationDocumentsDirectory();
   final store = LibraryStore(Directory(p.join(docs.path, 'pagely')));
@@ -28,12 +29,26 @@ class PagelyApp extends StatelessWidget {
 
   final LibraryStore store;
 
+  // Warm, quiet neutrals, so that pages and covers are what stand out.
+  static final theme = ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: const Color(0xFF8A6F55),
+      dynamicSchemeVariant: DynamicSchemeVariant.neutral,
+      surface: const Color(0xFFFAF8F5),
+    ),
+    chipTheme: const ChipThemeData(
+      showCheckmark: false,
+      side: BorderSide(color: Color(0x1F000000)),
+      shape: StadiumBorder(),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Pagely',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF9A6738)),
+      theme: theme,
       home: ShelfScreen(store: store),
     );
   }

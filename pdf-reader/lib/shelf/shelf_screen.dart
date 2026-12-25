@@ -8,7 +8,7 @@ import '../notes/notes_screen.dart';
 import '../reader/reader_screen.dart';
 import 'dictionary_screen.dart';
 
-/// Home: books standing on wooden shelves.
+/// Home: books standing on quiet ledges.
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({super.key, required this.store});
 
@@ -139,18 +139,40 @@ class _ShelfScreenState extends State<ShelfScreen> {
     }
   }
 
+  void _menu(Object choice) {
+    if (choice is ShelfSort) {
+      store.sort = choice;
+    } else {
+      showLicensePage(context: context, applicationName: 'Pagely');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF5A3A22),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF3E2616),
-        foregroundColor: const Color(0xFFF6E7CF),
-        title: const Text('Bookshelf'),
+        toolbarHeight: 72,
+        titleSpacing: 24,
+        scrolledUnderElevation: 0,
+        title: const Text('Library',
+            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w300)),
         actions: [
+          if (_importing)
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 1.5)),
+            )
+          else
+            IconButton(
+              tooltip: 'Add PDF',
+              icon: const Icon(Icons.add),
+              onPressed: _import,
+            ),
           IconButton(
             tooltip: 'My dictionary',
-            icon: const Icon(Icons.menu_book),
+            icon: const Icon(Icons.menu_book_outlined),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(
               builder: (_) => DictionaryScreen(
                 store: store,
@@ -158,34 +180,27 @@ class _ShelfScreenState extends State<ShelfScreen> {
               ),
             )),
           ),
-          IconButton(
-            tooltip: 'Licences',
-            icon: const Icon(Icons.info_outline),
-            onPressed: () =>
-                showLicensePage(context: context, applicationName: 'Pagely'),
-          ),
-          PopupMenuButton<ShelfSort>(
-            icon: const Icon(Icons.sort),
-            tooltip: 'Sort',
-            initialValue: store.sort,
-            onSelected: (v) => store.sort = v,
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                  value: ShelfSort.recent, child: Text('Recently read')),
-              PopupMenuItem(value: ShelfSort.title, child: Text('Title')),
-              PopupMenuItem(value: ShelfSort.added, child: Text('Date added')),
+          PopupMenuButton<Object>(
+            icon: const Icon(Icons.more_horiz),
+            tooltip: 'More',
+            onSelected: _menu,
+            itemBuilder: (_) => [
+              for (final (sort, label) in const [
+                (ShelfSort.recent, 'Recently read'),
+                (ShelfSort.title, 'Title'),
+                (ShelfSort.added, 'Date added'),
+              ])
+                CheckedPopupMenuItem<Object>(
+                    value: sort,
+                    checked: store.sort == sort,
+                    child: Text(label)),
+              const PopupMenuDivider(),
+              const PopupMenuItem<Object>(
+                  value: 'licences', child: Text('Licences')),
             ],
           ),
+          const SizedBox(width: 8),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _importing ? null : _import,
-        icon: _importing
-            ? const SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.add),
-        label: const Text('Add PDF'),
       ),
       body: ListenableBuilder(listenable: store, builder: (_, _) => _shelves()),
     );
@@ -193,87 +208,91 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
   Widget _shelves() {
     final books = store.books;
+    if (books.isEmpty) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('No books yet',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w300)),
+          const SizedBox(height: 16),
+          OutlinedButton(
+              onPressed: _importing ? null : _import,
+              child: const Text('Add PDF')),
+        ]),
+      );
+    }
     return LayoutBuilder(builder: (context, box) {
       final columns = (box.maxWidth / 128).floor().clamp(2, 8);
-      const rowHeight = 190.0;
-      final filled = (books.length / columns).ceil();
-      final rows = filled > (box.maxHeight / rowHeight).ceil()
-          ? filled
-          : (box.maxHeight / rowHeight).ceil();
-      return Stack(children: [
-        ListView.builder(
-          padding: EdgeInsets.zero,
-          itemExtent: rowHeight,
-          itemCount: rows,
-          itemBuilder: (context, row) => _Shelf(children: [
-            for (var i = row * columns; i < (row + 1) * columns; i++)
-              Expanded(
-                child: i < books.length
-                    ? _BookCover(
-                        book: books[i],
-                        store: store,
-                        onTap: () => _open(books[i]),
-                        onLongPress: () => _actions(books[i]),
-                      )
-                    : const SizedBox(),
-              ),
-          ]),
-        ),
-        if (books.isEmpty)
-          const Center(
-            child: Text(
-              'Your shelf is empty.\nTap "Add PDF" to place a book on it.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFFF6E7CF), fontSize: 16),
-            ),
-          ),
-      ]);
+      return ListView.builder(
+        padding: const EdgeInsets.only(bottom: 24),
+        itemExtent: 204,
+        itemCount: (books.length / columns).ceil(),
+        itemBuilder: (context, row) => _Shelf(children: [
+          for (var i = row * columns; i < (row + 1) * columns; i++)
+            i < books.length
+                ? _BookCover(
+                    book: books[i],
+                    store: store,
+                    onTap: () => _open(books[i]),
+                    onLongPress: () => _actions(books[i]),
+                  )
+                : null,
+        ]),
+      );
     });
   }
 }
 
+/// A row of books on a hairline ledge, their names beneath it.
 class _Shelf extends StatelessWidget {
   const _Shelf({required this.children});
 
-  final List<Widget> children;
+  final List<_BookCover?> children;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      // Shadow under the shelf above, fading into the back panel.
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF2E1C10), Color(0xFF5A3A22), Color(0xFF66432A)],
-          stops: [0, 0.3, 1],
+    Widget row(Widget? Function(_BookCover) part) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final child in children)
+                Expanded(
+                    child: child == null
+                        ? const SizedBox()
+                        : part(child) ?? const SizedBox()),
+            ],
+          ),
+        );
+    return Column(children: [
+      Expanded(child: row((book) => book)),
+      // The ledge: a line and the faint shadow under it.
+      Container(
+        height: 8,
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: Color(0x26000000))),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x0F000000), Color(0x00000000)],
+          ),
         ),
       ),
-      child: Column(children: [
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: children,
-            ),
-          ),
-        ),
-        // The plank: lit top surface, then its front edge.
-        Container(height: 7, color: const Color(0xFFC08A55)),
-        Container(
-          height: 15,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF9A6738), Color(0xFF6B4324)],
-            ),
-            boxShadow: [BoxShadow(blurRadius: 8, offset: Offset(0, 5))],
-          ),
-        ),
-      ]),
-    );
+      SizedBox(
+        height: 36,
+        child: row((cover) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: ExcludeSemantics(
+                child: Text(cover.book.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ),
+            )),
+      ),
+    ]);
   }
 }
 
@@ -292,17 +311,15 @@ class _BookCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cover = store.coverOf(book);
-    final title = Container(
-      width: 92,
-      height: 132,
-      color: const Color(0xFFE9DFC8),
-      padding: const EdgeInsets.all(8),
+    final plain = Container(
+      color: const Color(0xFFEFEAE2),
+      padding: const EdgeInsets.all(10),
       alignment: Alignment.center,
       child: Text(book.title,
           maxLines: 5,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Color(0xFF3E2616), fontSize: 12)),
+          style: const TextStyle(color: Color(0xFF4A423A), fontSize: 12)),
     );
     return Semantics(
       button: true,
@@ -310,59 +327,42 @@ class _BookCover extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(boxShadow: [
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Container(
+            width: 96,
+            height: 138,
+            clipBehavior: Clip.antiAlias,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.all(Radius.circular(3)),
+              boxShadow: [
                 BoxShadow(
-                    color: Color(0x99000000),
-                    blurRadius: 7,
-                    offset: Offset(4, 0)),
-              ]),
-              child: ConstrainedBox(
-                constraints:
-                    const BoxConstraints(maxHeight: 148, maxWidth: 108),
-                child: Stack(children: [
-                  cover.existsSync()
-                      ? Image.file(cover,
-                          width: 92,
-                          height: 132,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => title)
-                      : title,
-                  // Light catching the spine.
-                  const Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: 9,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [
-                          Color(0x55000000),
-                          Color(0x44FFFFFF),
-                          Color(0x00000000),
-                        ]),
-                      ),
-                    ),
-                  ),
-                  if (book.progress > 0)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: LinearProgressIndicator(
-                        value: book.progress,
-                        minHeight: 4,
-                        color: const Color(0xFFD84B3A),
-                        backgroundColor: const Color(0x66000000),
-                      ),
-                    ),
-                ]),
-              ),
+                    // Thrown sideways, so that the book sits on the ledge.
+                    color: Color(0x29000000),
+                    blurRadius: 8,
+                    spreadRadius: -2,
+                    offset: Offset(4, -1)),
+              ],
             ),
+            child: Stack(fit: StackFit.expand, children: [
+              cover.existsSync()
+                  ? Image.file(cover,
+                      fit: BoxFit.cover, errorBuilder: (_, _, _) => plain)
+                  : plain,
+              if (book.progress > 0)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LinearProgressIndicator(
+                    value: book.progress,
+                    minHeight: 2,
+                    color: const Color(0xFF8A6F55),
+                    backgroundColor: const Color(0x14000000),
+                  ),
+                ),
+            ]),
           ),
         ),
       ),

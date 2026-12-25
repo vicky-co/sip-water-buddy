@@ -8,6 +8,7 @@ import 'api_key.dart';
 import 'book_chat.dart';
 import 'claude_app.dart';
 import 'connect_screen.dart';
+import 'floating_window.dart';
 import 'voice.dart';
 
 /// A conversation about one book, filling whatever it is put in.
@@ -18,6 +19,7 @@ class ChatScreen extends StatefulWidget {
     required this.book,
     required this.extractPages,
     this.selection,
+    this.titleBar,
     this.keys = const ApiKeyStore(),
     this.client,
     this.share = shareWithClaudeApp,
@@ -28,6 +30,7 @@ class ChatScreen extends StatefulWidget {
   final Book book;
   final Future<List<String>> Function() extractPages;
   final String? selection; // text selected in the reader, to ask about
+  final TitleBar? titleBar; // set when in a floating window
   final ApiKeyStore keys;
   /// Replaces the real client in tests.
   final AiClient Function(AiProvider provider, String key)? client;
@@ -320,37 +323,33 @@ class ChatScreenState extends State<ChatScreen> {
         // With the keyboard up there is only room for the conversation.
         final roomy = box.maxHeight >= 340;
         return Column(children: [
-          Row(children: [
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text('Ask $_name',
-                  style: Theme.of(context).textTheme.titleMedium),
-            ),
-            if (_turns.isNotEmpty && !_busy)
-              IconButton(
-                tooltip: 'Clear conversation',
-                icon: const Icon(Icons.delete_sweep_outlined),
-                onPressed: () {
+          (widget.titleBar ?? _plainBar)(
+            Text('Ask $_name', style: Theme.of(context).textTheme.titleSmall),
+            [
+              if (_turns.isNotEmpty && !_busy)
+                _barButton('Clear conversation', Icons.delete_sweep_outlined,
+                    () {
                   setState(() => _turns = []);
                   _files.save(_provider, _turns);
-                },
-              ),
-            IconButton(
-              tooltip: 'Connection and model',
-              icon: const Icon(Icons.settings_outlined),
-              onPressed: _busy ? null : _connect,
-            ),
-          ]),
+                }),
+              _barButton('Connection and model', Icons.tune,
+                  _busy ? null : _connect),
+            ],
+          ),
           if (roomy && pages != null && !noText)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Wrap(spacing: 8, children: [
                 ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  labelStyle: Theme.of(context).textTheme.bodySmall,
                   label: Text('Pages I\u2019ve read (${_readCount()})'),
                   selected: !_wholeBook,
                   onSelected: (_) => setState(() => _wholeBook = false),
                 ),
                 ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  labelStyle: Theme.of(context).textTheme.bodySmall,
                   label: const Text('Whole PDF'),
                   selected: _wholeBook,
                   onSelected: _key == null || _busy || _wholeBook
@@ -396,10 +395,13 @@ class ChatScreenState extends State<ChatScreen> {
                       'understood what I have read.'),
                   ('Simpler', 'Say that again more simply.'),
                 ])
-                  if (label != 'Simpler' || _turns.isNotEmpty)
+                  // Openers before the first answer, a follow-up after it.
+                  if ((label == 'Simpler') == _turns.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        labelStyle: Theme.of(context).textTheme.bodySmall,
                         label: Text(label),
                         onPressed:
                             pages == null ? null : () => _suggest(question),
@@ -417,7 +419,14 @@ class ChatScreenState extends State<ChatScreen> {
                   maxLines: roomy ? 4 : 2,
                   decoration: InputDecoration(
                     hintText: _listening ? 'Listening\u2026' : 'Ask anything',
-                    border: const OutlineInputBorder(),
+                    filled: true,
+                    fillColor: const Color(0x0A000000),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
                     isDense: true,
                     suffixIcon: IconButton(
                       tooltip: _listening ? 'Stop listening' : 'Speak',
@@ -433,7 +442,8 @@ class ChatScreenState extends State<ChatScreen> {
               ),
               IconButton(
                 tooltip: _busy ? 'Stop' : 'Send',
-                icon: Icon(_busy ? Icons.stop_circle_outlined : Icons.send),
+                icon: Icon(
+                    _busy ? Icons.stop_circle_outlined : Icons.arrow_upward),
                 onPressed: _busy
                     ? (_stream == null
                         ? null
@@ -449,9 +459,13 @@ class ChatScreenState extends State<ChatScreen> {
           ),
           Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
             if (_key == null)
-              FilledButton(onPressed: _connect, child: Text('Connect $_name')),
+              TextButton(
+                  style: _quiet(context),
+                  onPressed: _connect,
+                  child: Text('Connect $_name')),
             TextButton.icon(
-              icon: const Icon(Icons.open_in_new),
+              style: _quiet(context),
+              icon: const Icon(Icons.open_in_new, size: 14),
               label: const Text('Send to Claude app'),
               onPressed: pages == null || _busy ? null : _sendToClaudeApp,
             ),
@@ -460,6 +474,25 @@ class ChatScreenState extends State<ChatScreen> {
       }),
     );
   }
+
+  ButtonStyle _quiet(BuildContext context) => TextButton.styleFrom(
+        textStyle: Theme.of(context).textTheme.bodySmall,
+        visualDensity: VisualDensity.compact,
+      );
+
+  Widget _plainBar(Widget title, List<Widget> actions) => Padding(
+        padding: const EdgeInsets.only(left: 16),
+        child: Row(children: [Expanded(child: title), ...actions]),
+      );
+
+  Widget _barButton(String tooltip, IconData icon, VoidCallback? onPressed) =>
+      IconButton(
+        tooltip: tooltip,
+        visualDensity: VisualDensity.compact,
+        iconSize: 18,
+        icon: Icon(icon),
+        onPressed: onPressed,
+      );
 
   int _readCount() => {...book.read, book.page}.length;
 
