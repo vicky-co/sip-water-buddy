@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'online_dictionary.dart';
+
 class Definition {
   const Definition(this.part, this.text);
   final String part; // noun, verb, ...
@@ -11,16 +13,23 @@ class Definition {
 }
 
 class Entry {
-  const Entry(this.word, this.definitions);
+  const Entry(this.word, this.definitions, {this.online = false});
+
+  final bool online;
 
   /// The dictionary form, which may differ from the word looked up.
   final String word;
   final List<Definition> definitions;
 }
 
-/// The offline English dictionary bundled with the app (WordNet).
+/// The English dictionary bundled with the app (WordNet), with Wiktionary
+/// behind it for words it does not have.
 class Dictionary {
-  Dictionary({AssetBundle? bundle}) : _bundle = bundle ?? rootBundle;
+  Dictionary({AssetBundle? bundle, OnlineDictionary? online})
+      : _bundle = bundle ?? rootBundle,
+        _online = online ?? OnlineDictionary();
+
+  final OnlineDictionary _online;
 
   final AssetBundle _bundle;
   final Map<String, Future<Map<String, String>>> _shards = {};
@@ -35,6 +44,13 @@ class Dictionary {
   /// Lower case, without surrounding punctuation or a possessive ending.
   static String normalize(String text) => text
       .toLowerCase()
+      // PDFs often store letter pairs as one joined character.
+      .replaceAll('\ufb00', 'ff')
+      .replaceAll('\ufb01', 'fi')
+      .replaceAll('\ufb02', 'fl')
+      .replaceAll('\ufb03', 'ffi')
+      .replaceAll('\ufb04', 'ffl')
+      .replaceAll('\u00ad', '') // soft hyphen
       .replaceAll('\u2019', "'")
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAll(RegExp(r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', unicode: true), '')
@@ -62,7 +78,10 @@ class Dictionary {
 
   /// Entries for the word itself and for the words it is a form of, so that
   /// "leaves" gives both "leaf" and "leave".
-  Future<List<Entry>> lookup(String text) async {
+  ///
+  /// With [online], a word not found here is asked of Wiktionary, which
+  /// throws if it cannot be reached.
+  Future<List<Entry>> lookup(String text, {bool online = false}) async {
     final word = normalize(text);
     if (word.isEmpty) return const [];
     final entries = <Entry>[];
@@ -75,7 +94,12 @@ class Dictionary {
       ]));
       if (entries.length == 3) break;
     }
-    return entries;
+    if (entries.isNotEmpty || !online) return entries;
+    final found = await _online.lookup(word);
+    if (found.isNotEmpty) return found;
+    // Wiktionary titles are case sensitive: names start with a capital.
+    final capitalised = word[0].toUpperCase() + word.substring(1);
+    return capitalised == word ? found : _online.lookup(capitalised);
   }
 
   static const _irregular = {

@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only for looking up words the built-in dictionary lacks. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Pagely"
         android:name="${applicationName}"

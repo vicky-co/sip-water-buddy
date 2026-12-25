@@ -35,6 +35,16 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
             onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
           ),
         ),
+        ListenableBuilder(
+          listenable: widget.store,
+          builder: (context, _) => SwitchListTile(
+            title: const Text('Look up missing words online'),
+            subtitle: const Text('Sends only the word to Wiktionary, and only '
+                'when the built-in dictionary has no meaning.'),
+            value: widget.store.onlineMeanings,
+            onChanged: widget.store.setOnlineMeanings,
+          ),
+        ),
         Expanded(
           child: ListenableBuilder(
             listenable: notes,

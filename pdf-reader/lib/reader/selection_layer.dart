@@ -18,6 +18,7 @@ class SelectionLayer extends StatelessWidget {
     required this.saved,
     required this.highlighted,
     required this.onHandle,
+    required this.onHandleEnd,
     required this.onDefine,
     required this.onSave,
     required this.onHighlight,
@@ -32,11 +33,13 @@ class SelectionLayer extends StatelessWidget {
 
   /// A handle was dragged; `true` for the start handle.
   final void Function(bool start, Offset position) onHandle;
+  final VoidCallback onHandleEnd;
   final VoidCallback onDefine, onSave, onRemoveHighlight, onClose;
   final ValueChanged<int> onHighlight;
 
   /// Dictionary actions make sense for a word or a short phrase.
-  bool get isTerm => text.isNotEmpty && text.split(' ').length <= 3;
+  static bool isTerm(String text) =>
+      text.isNotEmpty && text.split(' ').length <= 3;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +95,7 @@ class SelectionLayer extends StatelessWidget {
         key: ValueKey(start ? 'start-handle' : 'end-handle'),
         anchor: at,
         onMove: (p) => onHandle(start, p),
+        onEnd: onHandleEnd,
       ),
     );
   }
@@ -111,8 +115,8 @@ class SelectionLayer extends StatelessWidget {
     return SingleChildScrollView(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Wrap(alignment: WrapAlignment.center, children: [
-          if (isTerm) action(Icons.search, 'Meaning', onDefine),
-          if (isTerm)
+          if (isTerm(text)) action(Icons.search, 'Meaning', onDefine),
+          if (isTerm(text))
             action(saved ? Icons.check : Icons.library_add_outlined,
                 saved ? 'Saved' : 'Save word', saved ? null : onSave),
           action(Icons.copy, 'Copy', () {
@@ -156,7 +160,11 @@ class SelectionLayer extends StatelessWidget {
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               children: [
-                if (entries == null || entries.isEmpty)
+                if (snapshot.hasError)
+                  Text('"$text" isn\'t in the built-in dictionary, and the '
+                      'online one couldn\'t be reached. Check your '
+                      'connection.')
+                else if (entries == null || entries.isEmpty)
                   Text('No meaning found for "$text".'),
                 for (final e in entries ?? const <Entry>[]) ...[
                   Text(e.word,
@@ -174,6 +182,9 @@ class SelectionLayer extends StatelessWidget {
                       ])),
                     ),
                 ],
+                if (entries != null && entries.any((e) => e.online))
+                  Text('From Wiktionary, CC BY-SA',
+                      style: Theme.of(context).textTheme.bodySmall),
               ],
             ),
           ),
@@ -190,10 +201,16 @@ class SelectionLayer extends StatelessWidget {
 }
 
 class _Handle extends StatefulWidget {
-  const _Handle({super.key, required this.anchor, required this.onMove});
+  const _Handle({
+    super.key,
+    required this.anchor,
+    required this.onMove,
+    required this.onEnd,
+  });
 
   final Offset anchor;
   final ValueChanged<Offset> onMove;
+  final VoidCallback onEnd;
 
   @override
   State<_Handle> createState() => _HandleState();
@@ -210,6 +227,8 @@ class _HandleState extends State<_Handle> {
         _anchor = widget.anchor;
         _down = d.globalPosition;
       },
+      onPanEnd: (_) => widget.onEnd(),
+      onPanCancel: widget.onEnd,
       // Aim at the line of text just above the handle, not under the finger.
       onPanUpdate: (d) => widget
           .onMove(_anchor + (d.globalPosition - _down) - const Offset(0, 6)),

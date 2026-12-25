@@ -19,6 +19,17 @@ class LibraryStore extends ChangeNotifier {
   ShelfSort _sort = ShelfSort.recent;
   Future<void> _writes = Future.value();
 
+  File get _settings => File(p.join(root.path, 'settings.json'));
+  bool _onlineMeanings = true;
+
+  /// Whether words missing from the bundled dictionary are looked up online.
+  bool get onlineMeanings => _onlineMeanings;
+  Future<void> setOnlineMeanings(bool value) async {
+    _onlineMeanings = value;
+    notifyListeners();
+    await _settings.writeAsString(jsonEncode({'onlineMeanings': value}));
+  }
+
   File get _index => File(p.join(root.path, 'library.json'));
   File pdfOf(Book b) => File(p.join(root.path, '${b.id}.pdf'));
   File coverOf(Book b) => File(p.join(root.path, '${b.id}.png'));
@@ -43,6 +54,14 @@ class LibraryStore extends ChangeNotifier {
   Future<void> load() async {
     await root.create(recursive: true);
     await notes.load();
+    if (await _settings.exists()) {
+      try {
+        final j = jsonDecode(await _settings.readAsString()) as Map;
+        _onlineMeanings = j['onlineMeanings'] != false;
+      } catch (_) {
+        _onlineMeanings = false; // unreadable: don't send anything
+      }
+    }
     if (!await _index.exists()) return;
     try {
       final list = jsonDecode(await _index.readAsString()) as List;

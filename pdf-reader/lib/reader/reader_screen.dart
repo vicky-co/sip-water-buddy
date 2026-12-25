@@ -50,6 +50,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final Map<int, Future<PageText?>> _texts = {};
   _Selection? _selection;
   Future<List<Entry>>? _meaning;
+  bool _reopenMeaning = false; // a handle drag closed an open meaning
   int _press = 0; // drops a long press that was superseded while loading
 
   NotesStore get notes => widget.store.notes;
@@ -238,16 +239,42 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
   }
 
+  /// Handles move whole words at a time. A changed selection makes any
+  /// meaning on show out of date, so it is dropped and looked up again when
+  /// the handle is let go.
   void _moveHandle(bool start, Offset screen) {
     final s = _selection;
     final i = _charNear(_zoom.toScene(screen));
     if (s == null || i == null) return;
+    final (from, to) = s.text.wordAt(i);
+    final newStart = start ? math.min(from, s.text.wordAt(s.end - 1).$1) : s.start;
+    final newEnd = start ? s.end : math.max(to, s.text.wordAt(s.start).$2);
+    if (newStart == s.start && newEnd == s.end) return;
     setState(() {
-      if (start) {
-        s.start = math.min(i, s.end - 1);
-      } else {
-        s.end = math.max(i + 1, s.start + 1);
-      }
+      s.start = newStart;
+      s.end = newEnd;
+      _reopenMeaning = _reopenMeaning || _meaning != null;
+      _meaning = null;
+    });
+  }
+
+  void _handleReleased() {
+    final s = _selection;
+    final reopen = _reopenMeaning;
+    _reopenMeaning = false;
+    if (s == null || !reopen) return;
+    final selected = s.text.textFor(s.start, s.end);
+    if (SelectionLayer.isTerm(selected)) _define(selected);
+  }
+
+  Future<List<Entry>> _lookUp(String text) =>
+      _dictionary.lookup(text, online: widget.store.onlineMeanings);
+
+  void _define(String text) {
+    // The card shows a failure; nothing else needs to hear of it.
+    final lookup = _lookUp(text)..ignore();
+    setState(() {
+      _meaning = lookup;
     });
   }
 
@@ -319,8 +346,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final s = _selection!;
     final selected = s.text.textFor(s.start, s.end);
     final context = s.text.contextFor(s.start, s.end);
-    final entries = await (_meaning ?? _dictionary.lookup(selected))
-        .catchError((Object _) => <Entry>[]);
+    final List<Entry> entries;
+    try {
+      entries = await (_meaning ?? _lookUp(selected));
+    } catch (_) {
+      // Saving now would keep the word without a meaning for good.
+      if (mounted) {
+        _say('Not saved: the meaning could not be fetched. Try again online.');
+      }
+      return;
+    }
     final word = Dictionary.normalize(selected);
     if (word.isEmpty) return;
     await notes.saveWord(SavedWord(
@@ -329,6 +364,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         for (final e in entries)
           for (final d in e.definitions.take(3))
             '${e.word == word ? '' : '${e.word}, '}${d.part}: ${d.text}',
+        if (entries.any((e) => e.online)) 'From Wiktionary, CC BY-SA',
       ],
       bookId: book.id,
       bookTitle: book.title,
@@ -383,12 +419,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       saved: notes.hasWord(book.id, Dictionary.normalize(selected)),
       highlighted: _highlightAt(s) != null,
       onHandle: _moveHandle,
-      onDefine: () {
-        final lookup = _dictionary.lookup(selected);
-        setState(() {
-          _meaning = lookup;
-        });
-      },
+      onHandleEnd: _handleReleased,
+      onDefine: () => _define(selected),
       onSave: _saveWord,
       onHighlight: _highlight,
       onRemoveHighlight: _removeHighlight,
