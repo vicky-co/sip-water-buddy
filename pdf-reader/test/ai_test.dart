@@ -55,7 +55,6 @@ void main() {
           {AiModel? model, List<ChatTurn>? history}) =>
       buildRequest(
         model: model ?? AiProvider.claude.models.first,
-        title: 'T',
         pages: pages,
         shared: shared,
         history: history ?? [ChatTurn(true, 'q')],
@@ -197,6 +196,7 @@ void main() {
     late Directory dir;
     late LibraryStore store;
     late List<Map<String, dynamic>> sent;
+    late List<String> hosts;
     var status = 200;
 
     Future<void> settle(WidgetTester tester) async {
@@ -210,6 +210,7 @@ void main() {
     Future<void> open(WidgetTester tester) async {
       status = 200;
       sent = [];
+      hosts = [];
       await tester.runAsync(() async {
         dir = Directory.systemTemp.createTempSync('chat');
         store = LibraryStore(dir);
@@ -223,6 +224,7 @@ void main() {
           keys: MemoryKeys(),
           extractPages: () async => pages,
           client: (p, key) => p.client(key, post: (url, _, body) async {
+            hosts.add(url.host);
             sent.add(jsonDecode(body!) as Map<String, dynamic>);
             if (url.path.endsWith('count_tokens')) {
               return (200, Stream.value('{"input_tokens": 250000}'));
@@ -254,11 +256,11 @@ void main() {
       final body = jsonEncode(sent.single);
       expect(body, contains('words of page 2'));
       expect(body, isNot(contains('words of page 3')));
-      final saved = await tester.runAsync(BookFiles(dir, 'b').history);
+      final saved = await tester.runAsync(() => BookFiles(dir, 'b').history(AiProvider.claude));
       expect(saved!.map((t) => t.text), ['Who is the keeper?', 'An answer']);
     });
 
-    testWidgets('switching assistant keeps the conversation', (tester) async {
+    testWidgets('another assistant is sent nothing from the first', (tester) async {
       await open(tester);
       await tester.tap(find.text('Whole PDF'));
       await settle(tester);
@@ -275,8 +277,14 @@ void main() {
       await ask(tester, 'second');
       expect(find.text('From ChatGPT'), findsOneWidget);
       expect([for (final m in sent.last['input'] as List) m['role']],
-          ['user', 'assistant', 'user']);
+          ['user']);
+      expect(jsonEncode(sent.last), isNot(contains('first')));
+      expect(jsonEncode(sent.last), isNot(contains('An answer')));
       expect(jsonEncode(sent.last), isNot(contains('words of page 50')));
+      expect(hosts.last, 'api.openai.com');
+      expect(hosts.sublist(0, hosts.length - 1),
+          everyElement(anyOf('api.anthropic.com', 'api.openai.com')));
+      expect(hosts.where((h) => h == 'api.openai.com'), hasLength(1));
     });
 
     testWidgets('the whole PDF is sent only after confirming', (tester) async {

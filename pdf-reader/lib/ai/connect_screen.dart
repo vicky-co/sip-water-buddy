@@ -109,9 +109,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
         ),
         const SizedBox(height: 16),
         Text('Paste ${provider.keyHelp} Usage is billed to that account.\n\n'
-            'When you ask a question, your question, the conversation so far '
-            'and the pages you share are sent to ${provider.company}. The key '
-            'stays in this phone\u2019s encrypted storage.'),
+            'When you ask a question, only your question, this assistant\u2019s '
+            'conversation, the text of the pages you share and your page '
+            'number are sent, and only to ${provider.company}. The key stays '
+            'in this phone\u2019s encrypted storage.'),
         const SizedBox(height: 16),
         if (_connected) ...[
           ListTile(

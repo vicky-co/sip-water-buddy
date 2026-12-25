@@ -22,8 +22,12 @@ in the spirit of SideBooks. It is a separate Flutter project and shares no code 
 - **Ask AI**: a conversation about the book, or anything else, with Claude, Gemini or ChatGPT.
   Connect your own API key for any of them; usage is billed to it. It shares only the pages
   you have read unless you confirm sharing the whole PDF. Extracted text and the conversation are
-  kept per book, and repeated requests use prompt caching. Nothing is sent until you press send
+  kept per book, a separate conversation for each assistant, and repeated requests use prompt caching. Nothing is sent until you press send
   (connecting and measuring the whole PDF only count tokens).
+- **What leaves the phone:** a word you look up that the built-in dictionary lacks (to Wiktionary,
+  and you can switch that off), and what you ask: your question, that assistant's conversation, the
+  shared page text and your page number (only to the assistant selected). The key goes to its own
+  provider. Android backup and device transfer are turned off, so uninstalling loses the library.
 - One screen per book lists its highlights, bookmarks and words; tap one to jump there.
   Open it from the reader's top bar or by long-pressing the book.
 

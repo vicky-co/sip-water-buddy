@@ -71,7 +71,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _load() async {
-    final turns = await _files.history();
+    final turns = await _files.history(_provider);
     final key = await _readKey();
     if (!mounted) return;
     setState(() {
@@ -101,24 +101,26 @@ class _ChatScreenState extends State<ChatScreen> {
   ChatRequest _request(List<ChatTurn> history, {bool? whole}) =>
       buildRequest(
         model: widget.store.aiModel,
-        title: book.title,
         pages: _pages!,
         shared: (whole ?? _wholeBook)
             ? Iterable.generate(_pages!.length)
             : _shared,
         history: history,
-        cacheKey: 'pagely-${book.id}',
       );
 
   Future<void> _connect() async {
     final before = widget.store.aiModel;
+    final wasWith = _provider;
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ConnectScreen(
           store: widget.store, keys: widget.keys, client: widget.client),
     ));
     final key = await _readKey();
+    final turns =
+        _provider == wasWith ? _turns : await _files.history(_provider);
     if (!mounted) return;
     setState(() {
+      _turns = turns;
       _key = key;
       _error = _usage = null;
       // Another assistant or model means asking again before sharing it all.
@@ -219,7 +221,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _busy = false;
       _usage = '${u.fresh} new tokens, ${u.cached} from cache';
     });
-    _files.save(_turns);
+    _files.save(_provider, _turns);
   }
 
   /// Puts the unanswered question back in the box.
@@ -248,7 +250,7 @@ class _ChatScreenState extends State<ChatScreen> {
               icon: const Icon(Icons.delete_sweep_outlined),
               onPressed: () {
                 setState(() => _turns = []);
-                _files.save(_turns);
+                _files.save(_provider, _turns);
               },
             ),
           IconButton(

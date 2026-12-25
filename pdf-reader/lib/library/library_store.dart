@@ -125,8 +125,7 @@ class LibraryStore extends ChangeNotifier {
 
   Future<void> remove(Book book) async {
     _books.remove(book);
-    final chat = BookFiles(root, book.id);
-    for (final f in [pdfOf(book), coverOf(book), chat.text, chat.chat]) {
+    for (final f in [pdfOf(book), coverOf(book), ...BookFiles(root, book.id).all]) {
       if (await f.exists()) await f.delete();
     }
     await notes.forgetBook(book.id);

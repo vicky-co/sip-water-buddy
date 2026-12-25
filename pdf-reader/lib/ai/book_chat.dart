@@ -13,7 +13,17 @@ class BookFiles {
   final String bookId;
 
   File get text => File('${root.path}/$bookId.text.json');
-  File get chat => File('${root.path}/$bookId.chat.json');
+  /// Each assistant has its own conversation, so none is ever sent what was
+  /// said to another.
+  File chat(AiProvider p) => File('${root.path}/$bookId.chat.${p.name}.json');
+
+  /// Everything kept for this book. The first name is the shared conversation
+  /// of an earlier version, which is no longer read.
+  List<File> get all => [
+        File('${root.path}/$bookId.chat.json'),
+        text,
+        for (final p in AiProvider.values) chat(p),
+      ];
 
   /// The text of every page, extracted once.
   Future<List<String>> pages(
@@ -30,11 +40,12 @@ class BookFiles {
     return pages;
   }
 
-  Future<List<ChatTurn>> history() async {
-    if (!await chat.exists()) return [];
+  Future<List<ChatTurn>> history(AiProvider p) async {
+    final file = chat(p);
+    if (!await file.exists()) return [];
     try {
       return [
-        for (final t in jsonDecode(await chat.readAsString()) as List)
+        for (final t in jsonDecode(await file.readAsString()) as List)
           ChatTurn.fromJson(t as Map<String, dynamic>)
       ];
     } catch (_) {
@@ -42,8 +53,8 @@ class BookFiles {
     }
   }
 
-  Future<void> save(List<ChatTurn> turns) =>
-      chat.writeAsString(jsonEncode([for (final t in turns) t.toJson()]));
+  Future<void> save(AiProvider p, List<ChatTurn> turns) =>
+      chat(p).writeAsString(jsonEncode([for (final t in turns) t.toJson()]));
 }
 
 const _instructions = '''
@@ -59,11 +70,9 @@ const pagesPerBlock = 20;
 /// The request for [history], sharing the given [pages].
 ChatRequest buildRequest({
   required AiModel model,
-  required String title,
   required List<String> pages,
   required Iterable<int> shared,
   required List<ChatTurn> history,
-  String cacheKey = '',
 }) {
   final blocks = <int, StringBuffer>{};
   for (final i in shared.toList()..sort()) {
@@ -79,9 +88,8 @@ ChatRequest buildRequest({
   }
   return ChatRequest(
     model: model,
-    cacheKey: cacheKey,
     system: [
-      '$_instructions\nDocument title: $title',
+      _instructions,
       for (final b in blocks.values) b.toString(),
     ],
     turns: history.sublist(from),

@@ -25,7 +25,6 @@ class OpenAiClient extends AiClient {
         ..._input(r),
         'stream': true,
         'store': false, // the phone keeps the conversation
-        if (r.cacheKey.isNotEmpty) 'prompt_cache_key': r.cacheKey,
       };
 
   @override

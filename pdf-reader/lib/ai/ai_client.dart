@@ -96,7 +96,6 @@ class ChatRequest {
     required this.model,
     required this.system,
     required this.turns,
-    this.cacheKey = '',
   });
 
   final AiModel model;
@@ -105,7 +104,6 @@ class ChatRequest {
   /// same order, so providers can cache it.
   final List<String> system;
   final List<ChatTurn> turns;
-  final String cacheKey;
 }
 
 class AiException implements Exception {
