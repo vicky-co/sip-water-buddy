@@ -342,18 +342,22 @@ void main() {
 
     testWidgets('another assistant is sent nothing from the first', (tester) async {
       await open(tester);
+      await tester.tap(find.textContaining('Sharing'));
+      await settle(tester);
       await tester.tap(find.text('Whole PDF'));
       await settle(tester);
       await tester.tap(find.text('Share whole PDF'));
       await settle(tester);
       await ask(tester, 'first');
-      await tester.tap(find.byTooltip('Connection and model'));
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      await tester.tap(find.text('Assistant and key'));
       await settle(tester);
       await tester.tap(find.text('ChatGPT'));
       await settle(tester);
       await tester.pageBack();
       await settle(tester);
-      expect(find.text('Ask ChatGPT'), findsOneWidget);
+      expect(find.text('ChatGPT'), findsOneWidget);
       await ask(tester, 'second');
       expect(find.text('From ChatGPT'), findsOneWidget);
       expect([for (final m in sent.last['input'] as List) m['role']],
@@ -418,6 +422,8 @@ void main() {
 
     testWidgets('the whole PDF is sent only after confirming', (tester) async {
       await open(tester);
+      await tester.tap(find.textContaining('Sharing'));
+      await settle(tester);
       await tester.tap(find.text('Whole PDF'));
       await settle(tester);
       expect(find.textContaining('250000 tokens'), findsOneWidget);
@@ -426,6 +432,8 @@ void main() {
       await ask(tester, 'one');
       expect(jsonEncode(sent.last), isNot(contains('words of page 50')));
 
+      await tester.tap(find.textContaining('Sharing'));
+      await settle(tester);
       await tester.tap(find.text('Whole PDF'));
       await settle(tester);
       await tester.tap(find.text('Share whole PDF'));

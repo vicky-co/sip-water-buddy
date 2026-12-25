@@ -11,51 +11,54 @@ class GeminiClient extends AiClient {
   static const _host = 'generativelanguage.googleapis.com';
 
   Map<String, String> get _headers => {
-        'x-goog-api-key': apiKey,
-        'api-revision': '2026-05-20',
-      };
+    'x-goog-api-key': apiKey,
+    'api-revision': '2026-05-20',
+  };
 
   static Map<String, dynamic> body(ChatRequest r) => {
-        'model': r.model.id,
-        'stream': true,
-        'store': false, // the phone keeps the conversation
-        'system_instruction': r.system.join('\n'),
-        'input': [
-          for (final t in r.turns)
-            {
-              'type': t.fromUser ? 'user_input' : 'model_output',
-              'content': [
-                {'type': 'text', 'text': t.sent}
-              ],
-            },
-        ],
-      };
+    'model': r.model.id,
+    'stream': true,
+    'store': false, // the phone keeps the conversation
+    'system_instruction': r.system.join('\n'),
+    'input': [
+      for (final t in r.turns)
+        {
+          'type': t.fromUser ? 'user_input' : 'model_output',
+          'content': [
+            {'type': 'text', 'text': t.sent},
+          ],
+        },
+    ],
+  };
 
   @override
   Future<int> countTokens(ChatRequest r) async {
     // This endpoint takes no system instruction, so count it as content.
     final json = await call(
-        Uri.https(_host, '/v1beta/models/${r.model.id}:countTokens'),
-        _headers, {
-      'contents': [
-        {
-          'role': 'user',
-          'parts': [
-            {'text': r.system.join('\n')},
-            for (final t in r.turns) {'text': t.sent},
-          ],
-        }
-      ],
-    });
+      Uri.https(_host, '/v1beta/models/${r.model.id}:countTokens'),
+      _headers,
+      {
+        'contents': [
+          {
+            'role': 'user',
+            'parts': [
+              {'text': r.system.join('\n')},
+              for (final t in r.turns) {'text': t.sent},
+            ],
+          },
+        ],
+      },
+    );
     return json['totalTokens'] as int;
   }
 
   @override
   Stream<AiEvent> stream(ChatRequest request) async* {
     await for (final event in events(
-        Uri.https(_host, '/v1beta/interactions', {'alt': 'sse'}),
-        _headers,
-        body(request))) {
+      Uri.https(_host, '/v1beta/interactions', {'alt': 'sse'}),
+      _headers,
+      body(request),
+    )) {
       switch (event['event_type']) {
         case 'step.delta':
           final delta = event['delta'] as Map<String, dynamic>;
@@ -73,14 +76,16 @@ class GeminiClient extends AiClient {
           yield AiEvent(
             stopReason: status == 'incomplete' ? 'max_tokens' : 'end_turn',
             usage: AiUsage(
-                fresh: (u['total_input_tokens'] as int? ?? 0) - cached,
-                cached: cached),
+              fresh: (u['total_input_tokens'] as int? ?? 0) - cached,
+              cached: cached,
+            ),
           );
           return;
         case 'error':
           throw AiException(
-              (event['error'] as Map?)?['message'] as String? ??
-                  'The answer failed.');
+            (event['error'] as Map?)?['message'] as String? ??
+                'The answer failed.',
+          );
       }
     }
     throw AiClient.unfinished;

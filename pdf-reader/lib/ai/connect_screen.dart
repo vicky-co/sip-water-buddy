@@ -16,6 +16,7 @@ class ConnectScreen extends StatefulWidget {
 
   final LibraryStore store;
   final ApiKeyStore keys;
+
   /// Replaces the real client in tests.
   final AiClient Function(AiProvider provider, String key)? client;
 
@@ -74,12 +75,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
     try {
       // Counting tokens generates no answer, and still proves the key works.
-      final client =
-          widget.client?.call(provider, key) ?? provider.client(key);
-      await client.countTokens(ChatRequest(
+      final client = widget.client?.call(provider, key) ?? provider.client(key);
+      await client.countTokens(
+        ChatRequest(
           model: widget.store.aiModel,
           system: const ['Reading assistant.'],
-          turns: [ChatTurn(true, 'hi')]));
+          turns: [ChatTurn(true, 'hi')],
+        ),
+      );
       await widget.keys.write(provider, key);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -98,70 +101,83 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final provider = _provider;
     return Scaffold(
       appBar: AppBar(title: const Text('Connect an assistant')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        SegmentedButton<AiProvider>(
-          segments: [
-            for (final p in AiProvider.values)
-              ButtonSegment(value: p, label: Text(p.label)),
-          ],
-          selected: {provider},
-          onSelectionChanged: _busy ? null : (s) => _choose(s.first),
-        ),
-        const SizedBox(height: 16),
-        Text('Paste ${provider.keyHelp} Usage is billed to that account.\n\n'
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          SegmentedButton<AiProvider>(
+            segments: [
+              for (final p in AiProvider.values)
+                ButtonSegment(value: p, label: Text(p.label)),
+            ],
+            selected: {provider},
+            onSelectionChanged: _busy ? null : (s) => _choose(s.first),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Paste ${provider.keyHelp} Usage is billed to that account.\n\n'
             'When you ask a question, only your question, this assistant\u2019s '
             'conversation, the text of the pages you share and your page '
             'number are sent, and only to ${provider.company}. The key stays '
-            'in this phone\u2019s encrypted storage.'),
-        const SizedBox(height: 16),
-        if (_connected) ...[
-          ListTile(
+            'in this phone\u2019s encrypted storage.',
+          ),
+          const SizedBox(height: 16),
+          if (_connected) ...[
+            ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.check_circle, color: Colors.green),
-              title: Text('${provider.label} is connected')),
-          OutlinedButton(
-            onPressed: () async {
-              await widget.keys.delete(provider);
-              if (mounted) setState(() => _connected = false);
-            },
-            child: const Text('Disconnect and delete the key'),
-          ),
-        ] else ...[
-          TextField(
-            controller: _key,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-                labelText: 'API key', errorText: _error, errorMaxLines: 4),
-          ),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: _busy ? null : _connect,
-            child: Text(_busy ? 'Checking\u2026' : 'Connect'),
+              title: Text('${provider.label} is connected'),
+            ),
+            OutlinedButton(
+              onPressed: () async {
+                await widget.keys.delete(provider);
+                if (mounted) setState(() => _connected = false);
+              },
+              child: const Text('Disconnect and delete the key'),
+            ),
+          ] else ...[
+            TextField(
+              controller: _key,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: 'API key',
+                errorText: _error,
+                errorMaxLines: 4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _busy ? null : _connect,
+              child: Text(_busy ? 'Checking\u2026' : 'Connect'),
+            ),
+          ],
+          const SizedBox(height: 24),
+          const Text('Model'),
+          ListenableBuilder(
+            listenable: widget.store,
+            builder: (context, _) => RadioGroup<String>(
+              groupValue: widget.store.aiModel.id,
+              onChanged: (id) => widget.store.setAiModel(id!),
+              child: Column(
+                children: [
+                  for (final m in widget.store.aiProvider.models)
+                    RadioListTile(
+                      value: m.id,
+                      title: Text(m.name),
+                      subtitle: Text(
+                        m.inputPrice == null
+                            ? m.note
+                            : '${m.note} \u00b7 \$${m.inputPrice} per million '
+                                  'input tokens',
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
-        const SizedBox(height: 24),
-        const Text('Model'),
-        ListenableBuilder(
-          listenable: widget.store,
-          builder: (context, _) => RadioGroup<String>(
-            groupValue: widget.store.aiModel.id,
-            onChanged: (id) => widget.store.setAiModel(id!),
-            child: Column(children: [
-              for (final m in widget.store.aiProvider.models)
-                RadioListTile(
-                  value: m.id,
-                  title: Text(m.name),
-                  subtitle: Text(m.inputPrice == null
-                      ? m.note
-                      : '${m.note} \u00b7 \$${m.inputPrice} per million '
-                          'input tokens'),
-                ),
-            ]),
-          ),
-        ),
-      ]),
+      ),
     );
   }
 }

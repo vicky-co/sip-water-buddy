@@ -7,8 +7,13 @@ import 'gemini_client.dart';
 import 'openai_client.dart';
 
 class AiModel {
-  const AiModel(this.id, this.name, this.note,
-      {this.inputPrice, this.fallbacks = false});
+  const AiModel(
+    this.id,
+    this.name,
+    this.note, {
+    this.inputPrice,
+    this.fallbacks = false,
+  });
 
   final String id, name, note;
 
@@ -24,13 +29,26 @@ enum AiProvider {
         'subscription does not include API access.',
     'Anthropic',
     [
-      AiModel('claude-opus-5-6', 'Claude Opus 5.6', 'Best answers',
-          inputPrice: 4, fallbacks: true),
-      AiModel('claude-sonnet-5-6', 'Claude Sonnet 5.6', 'Half the price',
-          inputPrice: 2, fallbacks: true),
       AiModel(
-          'claude-haiku-5-5', 'Claude Haiku 5.5', 'Cheapest and quickest',
-          inputPrice: 0.1),
+        'claude-opus-5-6',
+        'Claude Opus 5.6',
+        'Best answers',
+        inputPrice: 4,
+        fallbacks: true,
+      ),
+      AiModel(
+        'claude-sonnet-5-6',
+        'Claude Sonnet 5.6',
+        'Half the price',
+        inputPrice: 2,
+        fallbacks: true,
+      ),
+      AiModel(
+        'claude-haiku-5-5',
+        'Claude Haiku 5.5',
+        'Cheapest and quickest',
+        inputPrice: 0.1,
+      ),
     ],
   ),
   gemini(
@@ -41,8 +59,7 @@ enum AiProvider {
     [
       AiModel('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 'Recommended'),
       AiModel('gemini-3.8-flash', 'Gemini 3.8 Flash', 'Quicker'),
-      AiModel(
-          'gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'Lightest'),
+      AiModel('gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'Lightest'),
     ],
   ),
   chatgpt(
@@ -66,10 +83,10 @@ enum AiProvider {
       models.firstWhere((m) => m.id == id, orElse: () => models.first);
 
   AiClient client(String key, {Post? post}) => switch (this) {
-        claude => ClaudeClient(key, post: post),
-        gemini => GeminiClient(key, post: post),
-        chatgpt => OpenAiClient(key, post: post),
-      };
+    claude => ClaudeClient(key, post: post),
+    gemini => GeminiClient(key, post: post),
+    chatgpt => OpenAiClient(key, post: post),
+  };
 }
 
 /// One message of a conversation.
@@ -77,8 +94,10 @@ class ChatTurn {
   ChatTurn(this.fromUser, this.text, {String? sent}) : sent = sent ?? text;
 
   factory ChatTurn.fromJson(Map<String, dynamic> j) => ChatTurn(
-      j['user'] as bool, j['text'] as String,
-      sent: j['sent'] as String?);
+    j['user'] as bool,
+    j['text'] as String,
+    sent: j['sent'] as String?,
+  );
 
   final bool fromUser;
   final String text; // as shown
@@ -86,8 +105,11 @@ class ChatTurn {
   /// later requests repeat it byte for byte and stay cached.
   final String sent;
 
-  Map<String, dynamic> toJson() =>
-      {'user': fromUser, 'text': text, if (sent != text) 'sent': sent};
+  Map<String, dynamic> toJson() => {
+    'user': fromUser,
+    'text': text,
+    if (sent != text) 'sent': sent,
+  };
 }
 
 /// A request in terms every provider understands.
@@ -129,7 +151,10 @@ class AiEvent {
 
 /// An HTTP request whose response arrives line by line. A null body is a GET.
 typedef Post = Future<(int, Stream<String>)> Function(
-    Uri url, Map<String, String> headers, String? body);
+  Uri url,
+  Map<String, String> headers,
+  String? body,
+);
 
 abstract class AiClient {
   AiClient(this.apiKey, {Post? post}) : _post = post;
@@ -149,7 +174,10 @@ abstract class AiClient {
   void close() => _http?.close(force: true);
 
   Future<(int, Stream<String>)> _send(
-      Uri url, Map<String, String> headers, Object body) async {
+    Uri url,
+    Map<String, String> headers,
+    Object body,
+  ) async {
     final text = jsonEncode(body);
     if (_post != null) return _post(url, headers, text);
     final client = _http = HttpClient()
@@ -161,7 +189,7 @@ abstract class AiClient {
     final response = await request.close();
     return (
       response.statusCode,
-      response.transform(utf8.decoder).transform(const LineSplitter())
+      response.transform(utf8.decoder).transform(const LineSplitter()),
     );
   }
 
@@ -171,8 +199,9 @@ abstract class AiClient {
       detail = (jsonDecode(body) as Map)['error']['message'] as String?;
     } catch (_) {}
     return AiException(switch (status) {
-      401 || 403 => '$label did not accept the API key.'
-          '${detail == null ? '' : ' $detail'}',
+      401 || 403 =>
+        '$label did not accept the API key.'
+            '${detail == null ? '' : ' $detail'}',
       413 => 'That is too much text for one request.',
       429 => 'Rate limit or quota reached. Wait, or check your plan.',
       503 || 529 => '$label is busy. Try again shortly.',
@@ -182,7 +211,10 @@ abstract class AiClient {
 
   /// A POST that answers with one JSON object.
   Future<Map<String, dynamic>> call(
-      Uri url, Map<String, String> headers, Object body) async {
+    Uri url,
+    Map<String, String> headers,
+    Object body,
+  ) async {
     final (status, lines) = await _send(url, headers, body);
     final text = await lines.join('\n');
     if (status != 200) throw _failure(status, text);
@@ -191,7 +223,10 @@ abstract class AiClient {
 
   /// A POST that answers with server-sent events.
   Stream<Map<String, dynamic>> events(
-      Uri url, Map<String, String> headers, Object body) async* {
+    Uri url,
+    Map<String, String> headers,
+    Object body,
+  ) async* {
     final (status, lines) = await _send(url, headers, body);
     if (status != 200) throw _failure(status, await lines.join('\n'));
     await for (final line in lines) {
@@ -202,6 +237,7 @@ abstract class AiClient {
     }
   }
 
-  static const unfinished =
-      AiException('The connection ended before the answer did.');
+  static const unfinished = AiException(
+    'The connection ended before the answer did.',
+  );
 }

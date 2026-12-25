@@ -32,6 +32,7 @@ class ChatScreen extends StatefulWidget {
   final String? selection; // text selected in the reader, to ask about
   final TitleBar? titleBar; // set when in a floating window
   final ApiKeyStore keys;
+
   /// Replaces the real client in tests.
   final AiClient Function(AiProvider provider, String key)? client;
   final Future<bool> Function(String text) share;
@@ -43,8 +44,7 @@ class ChatScreen extends StatefulWidget {
 
 class ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
-  late final BookFiles _files =
-      BookFiles(widget.store.root, widget.book.id);
+  late final BookFiles _files = BookFiles(widget.store.root, widget.book.id);
   List<ChatTurn> _turns = [];
   List<String>? _pages;
   String? _key;
@@ -120,7 +120,8 @@ class ChatScreenState extends State<ChatScreen> {
       final pages = await _files.pages(widget.extractPages);
       if (mounted) setState(() => _pages = pages);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Could not read this PDF\u2019s text.');
+      if (mounted)
+        setState(() => _error = 'Could not read this PDF\u2019s text.');
     }
   }
 
@@ -137,26 +138,29 @@ class ChatScreenState extends State<ChatScreen> {
       ? Iterable.generate(_pages!.length)
       : {...book.read, book.page};
 
-  ChatRequest _request(List<ChatTurn> history, {bool? whole}) =>
-      buildRequest(
-        model: widget.store.aiModel,
-        pages: _pages!,
-        shared: (whole ?? _wholeBook)
-            ? Iterable.generate(_pages!.length)
-            : _shared,
-        history: history,
-      );
+  ChatRequest _request(List<ChatTurn> history, {bool? whole}) => buildRequest(
+    model: widget.store.aiModel,
+    pages: _pages!,
+    shared: (whole ?? _wholeBook) ? Iterable.generate(_pages!.length) : _shared,
+    history: history,
+  );
 
   Future<void> _connect() async {
     final before = widget.store.aiModel;
     final wasWith = _provider;
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ConnectScreen(
-          store: widget.store, keys: widget.keys, client: widget.client),
-    ));
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ConnectScreen(
+          store: widget.store,
+          keys: widget.keys,
+          client: widget.client,
+        ),
+      ),
+    );
     final key = await _readKey();
-    final turns =
-        _provider == wasWith ? _turns : await _files.history(_provider);
+    final turns = _provider == wasWith
+        ? _turns
+        : await _files.history(_provider);
     if (!mounted) return;
     setState(() {
       _turns = turns;
@@ -173,8 +177,9 @@ class ChatScreenState extends State<ChatScreen> {
     int tokens;
     setState(() => _busy = true);
     try {
-      tokens = await _newClient()
-          .countTokens(_request([ChatTurn(true, 'hi')], whole: true));
+      tokens = await _newClient().countTokens(
+        _request([ChatTurn(true, 'hi')], whole: true),
+      );
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -194,28 +199,32 @@ class ChatScreenState extends State<ChatScreen> {
     final dollars = price == null ? null : tokens / 1e6 * price * 1.25;
     final cost = dollars == null
         ? 'Check ${_provider.company}\u2019s pricing for ${model.name}; '
-            'long documents can cost more.'
+              'long documents can cost more.'
         : 'With ${model.name} the first question costs about '
-            '\$${dollars.toStringAsFixed(dollars < 0.1 ? 3 : 2)}, plus the '
-            'answer. Follow-ups within 5 minutes reuse the cache and cost '
-            'much less.';
+              '\$${dollars.toStringAsFixed(dollars < 0.1 ? 3 : 2)}, plus the '
+              'answer. Follow-ups within 5 minutes reuse the cache and cost '
+              'much less.';
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Share the whole PDF?'),
-        content: Text(tooBig
-            ? 'This PDF is about $tokens tokens, more than one request can '
-                'hold.'
-            : 'All ${_pages!.length} pages are about $tokens tokens. $cost '
-                'It may also reveal pages you have not read.'),
+        content: Text(
+          tooBig
+              ? 'This PDF is about $tokens tokens, more than one request can '
+                    'hold.'
+              : 'All ${_pages!.length} pages are about $tokens tokens. $cost '
+                    'It may also reveal pages you have not read.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
           if (!tooBig)
             TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Share whole PDF')),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Share whole PDF'),
+            ),
         ],
       ),
     );
@@ -231,41 +240,53 @@ class ChatScreenState extends State<ChatScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Send to Claude app?'),
         content: const Text(
-            'What you typed, your page number and the text of the pages open '
-            'in the Claude app, on your own plan, and are kept in its chat '
-            'history. Very long text is cut, keeping the pages nearest yours. '
-            'The whole PDF may reveal pages you have not read.'),
+          'What you typed, your page number and the text of the pages open '
+          'in the Claude app, on your own plan, and are kept in its chat '
+          'history. Very long text is cut, keeping the pages nearest yours. '
+          'The whole PDF may reveal pages you have not read.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(context, all),
-              child: const Text('Send whole PDF')),
+            onPressed: () => Navigator.pop(context, all),
+            child: const Text('Send whole PDF'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(context, read),
-              child: Text('Send pages read (${read.length})')),
+            onPressed: () => Navigator.pop(context, read),
+            child: Text('Send pages read (${read.length})'),
+          ),
         ],
       ),
     );
     if (pages == null || !mounted) return;
-    final opened = await widget.share(shareText(
-      question: _input.text.trim(),
-      pages: _pages!,
-      shared: pages,
-      current: book.page,
-    ));
+    final opened = await widget.share(
+      shareText(
+        question: _input.text.trim(),
+        pages: _pages!,
+        shared: pages,
+        current: book.page,
+      ),
+    );
     if (!opened && mounted) {
-      setState(() => _error = 'Could not open the Claude app. Check that it '
-          'is installed.');
+      setState(
+        () => _error =
+            'Could not open the Claude app. Check that it '
+            'is installed.',
+      );
     }
   }
 
   void _send() {
     final question = _input.text.trim();
     if (question.isEmpty || _busy || _key == null || _pages == null) return;
-    final turn = ChatTurn(true, question,
-        sent: '(I am on page ${book.page + 1}.)\n$question');
+    final turn = ChatTurn(
+      true,
+      question,
+      sent: '(I am on page ${book.page + 1}.)\n$question',
+    );
     final history = [..._turns, turn];
     setState(() {
       _turns = history;
@@ -280,8 +301,8 @@ class ChatScreenState extends State<ChatScreen> {
         setState(() => _answer += event.text);
         if (event.stopReason != null) _finish(event);
       },
-      onError: (Object e) => _fail(
-          e is AiException ? e.message : 'Could not reach $_name.'),
+      onError: (Object e) =>
+          _fail(e is AiException ? e.message : 'Could not reach $_name.'),
     );
   }
 
@@ -319,171 +340,239 @@ class ChatScreenState extends State<ChatScreen> {
     final pages = _pages;
     final noText = pages != null && pages.every((p) => p.trim().isEmpty);
     return Material(
-      child: LayoutBuilder(builder: (context, box) {
-        // With the keyboard up there is only room for the conversation.
-        final roomy = box.maxHeight >= 340;
-        return Column(children: [
-          (widget.titleBar ?? _plainBar)(
-            Text('Ask $_name', style: Theme.of(context).textTheme.titleSmall),
-            [
-              if (_turns.isNotEmpty && !_busy)
-                _barButton('Clear conversation', Icons.delete_sweep_outlined,
-                    () {
-                  setState(() => _turns = []);
-                  _files.save(_provider, _turns);
-                }),
-              _barButton('Connection and model', Icons.tune,
-                  _busy ? null : _connect),
-            ],
-          ),
-          if (roomy && pages != null && !noText)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Wrap(spacing: 8, children: [
-                ChoiceChip(
-                  visualDensity: VisualDensity.compact,
-                  labelStyle: Theme.of(context).textTheme.bodySmall,
-                  label: Text('Pages I\u2019ve read (${_readCount()})'),
-                  selected: !_wholeBook,
-                  onSelected: (_) => setState(() => _wholeBook = false),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // With the keyboard up there is only room for the conversation.
+          final roomy = box.maxHeight >= 340;
+          return Column(
+            children: [
+              (widget.titleBar ?? _plainBar)(
+                Text(
+                  _name,
+                  style: Theme.of(context).textTheme.labelLarge!
+                      .copyWith(color: _muted),
                 ),
-                ChoiceChip(
-                  visualDensity: VisualDensity.compact,
-                  labelStyle: Theme.of(context).textTheme.bodySmall,
-                  label: const Text('Whole PDF'),
-                  selected: _wholeBook,
-                  onSelected: _key == null || _busy || _wholeBook
-                      ? null
-                      : (_) => _chooseWholeBook(),
-                ),
-              ]),
-            ),
-          if (noText)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text('This PDF has no readable text (it may be a scan), '
-                  'so $_name can\u2019t see its pages.'),
-            ),
-          Expanded(
-            child: ListView(
-              reverse: true,
-              padding: const EdgeInsets.all(12),
-              children: [
-                if (_busy)
-                  _bubble(false, _answer.isEmpty ? 'Thinking\u2026' : _answer),
-                for (final t in _turns.reversed) _bubble(t.fromUser, t.text),
-              ],
-            ),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(_error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ),
-          if (_usage != null)
-            Text(_usage!, style: Theme.of(context).textTheme.bodySmall),
-          if (roomy && !_busy && !_listening)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(children: [
-                for (final (label, question) in const [
-                  ('Explain this page', 'Explain the page I am on.'),
-                  ('Summarise', 'Summarise what I have read so far.'),
-                  ('Quiz me', 'Ask me one question at a time to check I '
-                      'understood what I have read.'),
-                  ('Simpler', 'Say that again more simply.'),
-                ])
-                  // Openers before the first answer, a follow-up after it.
-                  if ((label == 'Simpler') == _turns.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ActionChip(
-                        visualDensity: VisualDensity.compact,
-                        labelStyle: Theme.of(context).textTheme.bodySmall,
-                        label: Text(label),
-                        onPressed:
-                            pages == null ? null : () => _suggest(question),
+                [
+                  PopupMenuButton<VoidCallback>(
+                    tooltip: 'More',
+                    icon: const Icon(Icons.more_horiz, size: 16, color: _muted),
+                    enabled: !_busy,
+                    onSelected: (action) => action(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: _connect,
+                        child: const Text('Assistant and key'),
                       ),
-                    ),
-              ]),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
-            child: Row(children: [
+                      if (pages != null && _key != null)
+                        PopupMenuItem(
+                          value: _sendToClaudeApp,
+                          child: const Text('Send to Claude app'),
+                        ),
+                      if (_turns.isNotEmpty)
+                        PopupMenuItem(
+                          value: _clear,
+                          child: const Text('Clear conversation'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+              if (noText)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    'This PDF has no readable text (it may be a scan), '
+                    'so $_name can\u2019t see its pages.',
+                  ),
+                ),
               Expanded(
+                child: ListView(
+                  reverse: true,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  children: [
+                    if (_busy)
+                      _message(false, _answer.isEmpty ? '\u2026' : _answer),
+                    for (final t in _turns.reversed)
+                      _message(t.fromUser, t.text),
+                    // Openers, only while there is nothing else to read.
+                    if (_turns.isEmpty && !_busy && roomy)
+                      for (final (label, question) in const [
+                        (
+                          'Quiz me',
+                          'Ask me one question at a time to check I '
+                              'understood what I have read.',
+                        ),
+                        ('Summarise', 'Summarise what I have read so far.'),
+                        ('Explain this page', 'Explain the page I am on.'),
+                      ])
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            style: _quiet(context).copyWith(
+                              padding: const WidgetStatePropertyAll(
+                                EdgeInsets.zero,
+                              ),
+                            ),
+                            onPressed: pages == null
+                                ? null
+                                : () => _suggest(question),
+                            child: Text(label),
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
                 child: TextField(
                   controller: _input,
                   minLines: 1,
                   maxLines: roomy ? 4 : 2,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) {
+                    if (!_listening) _send();
+                  },
+                  style: Theme.of(context).textTheme.bodyMedium,
                   decoration: InputDecoration(
                     hintText: _listening ? 'Listening\u2026' : 'Ask anything',
                     filled: true,
-                    fillColor: const Color(0x0A000000),
+                    fillColor: const Color(0x08000000),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: BorderRadius.circular(22),
                       borderSide: BorderSide.none,
                     ),
                     contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 10),
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
                     isDense: true,
-                    suffixIcon: IconButton(
-                      tooltip: _listening ? 'Stop listening' : 'Speak',
-                      icon: Icon(
-                          _listening ? Icons.stop : Icons.mic_none_outlined),
-                      color: _listening
-                          ? Theme.of(context).colorScheme.error
-                          : null,
-                      onPressed: _busy ? null : _speak,
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _barButton(
+                          _listening ? 'Stop listening' : 'Speak',
+                          _listening ? Icons.stop : Icons.mic_none_outlined,
+                          _busy ? null : _speak,
+                        ),
+                        _barButton(
+                          _busy ? 'Stop' : 'Send',
+                          _busy
+                              ? Icons.stop_circle_outlined
+                              : Icons.arrow_upward,
+                          _busy
+                              ? (_stream == null
+                                    ? null
+                                    : () {
+                                        _client?.close();
+                                        _fail('Stopped.');
+                                      })
+                              : (pages == null || _key == null || _listening
+                                    ? null
+                                    : _send),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: _busy ? 'Stop' : 'Send',
-                icon: Icon(
-                    _busy ? Icons.stop_circle_outlined : Icons.arrow_upward),
-                onPressed: _busy
-                    ? (_stream == null
-                        ? null
-                        : () {
-                            _client?.close();
-                            _fail('Stopped.');
-                          })
-                    : (pages == null || _key == null || _listening
-                        ? null
-                        : _send),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (_key == null) ...[
+                      TextButton(
+                        style: _quiet(context),
+                        onPressed: _connect,
+                        child: Text('Connect $_name'),
+                      ),
+                      TextButton(
+                        style: _quiet(context),
+                        onPressed: pages == null ? null : _sendToClaudeApp,
+                        child: const Text('Send to Claude app'),
+                      ),
+                    ] else if (pages != null && !noText)
+                      _scope(context),
+                  ],
+                ),
               ),
-            ]),
-          ),
-          Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
-            if (_key == null)
-              TextButton(
-                  style: _quiet(context),
-                  onPressed: _connect,
-                  child: Text('Connect $_name')),
-            TextButton.icon(
-              style: _quiet(context),
-              icon: const Icon(Icons.open_in_new, size: 14),
-              label: const Text('Send to Claude app'),
-              onPressed: pages == null || _busy ? null : _sendToClaudeApp,
-            ),
-          ]),
-        ]);
-      }),
+            ],
+          );
+        },
+      ),
     );
   }
 
+  static const _muted = Color(0x8A000000);
+
   ButtonStyle _quiet(BuildContext context) => TextButton.styleFrom(
-        textStyle: Theme.of(context).textTheme.bodySmall,
-        visualDensity: VisualDensity.compact,
-      );
+    foregroundColor: _muted,
+    textStyle: Theme.of(context).textTheme.bodySmall,
+    visualDensity: VisualDensity.compact,
+  );
+
+  void _clear() {
+    setState(() {
+      _turns = [];
+      _usage = null;
+    });
+    _files.save(_provider, _turns);
+  }
+
+  /// What is shared, as one line that opens the choice.
+  Widget _scope(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall!
+        .copyWith(color: _muted);
+    return PopupMenuButton<bool>(
+      tooltip: _usage ?? 'What is shared',
+      enabled: !_busy,
+      onSelected: (whole) {
+        if (!whole) {
+          setState(() => _wholeBook = false);
+        } else if (!_wholeBook) {
+          _chooseWholeBook();
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: false,
+          child: Text('Pages I\u2019ve read (${_readCount()})'),
+        ),
+        const PopupMenuItem(value: true, child: Text('Whole PDF')),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Text(
+          '${_wholeBook ? 'Sharing the whole PDF' : 'Sharing pages read (${_readCount()})'} \u25be',
+          style: style,
+        ),
+      ),
+    );
+  }
 
   Widget _plainBar(Widget title, List<Widget> actions) => Padding(
-        padding: const EdgeInsets.only(left: 16),
-        child: Row(children: [Expanded(child: title), ...actions]),
-      );
+    padding: const EdgeInsets.only(left: 16),
+    child: Row(
+      children: [
+        Expanded(child: title),
+        ...actions,
+      ],
+    ),
+  );
 
   Widget _barButton(String tooltip, IconData icon, VoidCallback? onPressed) =>
       IconButton(
@@ -496,21 +585,27 @@ class ChatScreenState extends State<ChatScreen> {
 
   int _readCount() => {...book.read, book.page}.length;
 
-  Widget _bubble(bool fromUser, String text) {
-    final colors = Theme.of(context).colorScheme;
+  /// Questions sit in a faint bubble; answers are plain text.
+  Widget _message(bool fromUser, String text) {
+    final body = SelectableText(
+      text,
+      style: Theme.of(context).textTheme.bodyMedium!.copyWith(height: 1.45),
+    );
     return Align(
       alignment: fromUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: fromUser
+            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+            : EdgeInsets.zero,
         constraints: const BoxConstraints(maxWidth: 520),
-        decoration: BoxDecoration(
-          color: fromUser
-              ? colors.primaryContainer
-              : colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: SelectableText(text),
+        decoration: fromUser
+            ? BoxDecoration(
+                color: const Color(0x0A000000),
+                borderRadius: BorderRadius.circular(16),
+              )
+            : null,
+        child: body,
       ),
     );
   }

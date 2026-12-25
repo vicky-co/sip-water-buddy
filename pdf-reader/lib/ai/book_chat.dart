@@ -13,6 +13,7 @@ class BookFiles {
   final String bookId;
 
   File get text => File('${root.path}/$bookId.text.json');
+
   /// Each assistant has its own conversation, so none is ever sent what was
   /// said to another.
   File chat(AiProvider p) => File('${root.path}/$bookId.chat.${p.name}.json');
@@ -20,14 +21,13 @@ class BookFiles {
   /// Everything kept for this book. The first name is the shared conversation
   /// of an earlier version, which is no longer read.
   List<File> get all => [
-        File('${root.path}/$bookId.chat.json'),
-        text,
-        for (final p in AiProvider.values) chat(p),
-      ];
+    File('${root.path}/$bookId.chat.json'),
+    text,
+    for (final p in AiProvider.values) chat(p),
+  ];
 
   /// The text of every page, extracted once.
-  Future<List<String>> pages(
-      Future<List<String>> Function() extract) async {
+  Future<List<String>> pages(Future<List<String>> Function() extract) async {
     if (await text.exists()) {
       try {
         return (jsonDecode(await text.readAsString()) as List).cast<String>();
@@ -46,7 +46,7 @@ class BookFiles {
     try {
       return [
         for (final t in jsonDecode(await file.readAsString()) as List)
-          ChatTurn.fromJson(t as Map<String, dynamic>)
+          ChatTurn.fromJson(t as Map<String, dynamic>),
       ];
     } catch (_) {
       return [];
@@ -77,8 +77,9 @@ ChatRequest buildRequest({
   final blocks = <int, StringBuffer>{};
   for (final i in shared.toList()..sort()) {
     if (i < 0 || i >= pages.length || pages[i].trim().isEmpty) continue;
-    (blocks[i ~/ pagesPerBlock] ??= StringBuffer())
-        .write('<page number="${i + 1}">\n${pages[i].trim()}\n</page>\n');
+    (blocks[i ~/ pagesPerBlock] ??= StringBuffer()).write(
+      '<page number="${i + 1}">\n${pages[i].trim()}\n</page>\n',
+    );
   }
 
   // Long conversations are trimmed from the front, starting on a question.
@@ -88,10 +89,7 @@ ChatRequest buildRequest({
   }
   return ChatRequest(
     model: model,
-    system: [
-      _instructions,
-      for (final b in blocks.values) b.toString(),
-    ],
+    system: [_instructions, for (final b in blocks.values) b.toString()],
     turns: history.sublist(from),
   );
 }

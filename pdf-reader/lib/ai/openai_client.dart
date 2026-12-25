@@ -13,24 +13,27 @@ class OpenAiClient extends AiClient {
   Map<String, String> get _headers => {'authorization': 'Bearer $apiKey'};
 
   static Map<String, dynamic> _input(ChatRequest r) => {
-        'model': r.model.id,
-        'instructions': r.system.join('\n'),
-        'input': [
-          for (final t in r.turns)
-            {'role': t.fromUser ? 'user' : 'assistant', 'content': t.sent},
-        ],
-      };
+    'model': r.model.id,
+    'instructions': r.system.join('\n'),
+    'input': [
+      for (final t in r.turns)
+        {'role': t.fromUser ? 'user' : 'assistant', 'content': t.sent},
+    ],
+  };
 
   static Map<String, dynamic> body(ChatRequest r) => {
-        ..._input(r),
-        'stream': true,
-        'store': false, // the phone keeps the conversation
-      };
+    ..._input(r),
+    'stream': true,
+    'store': false, // the phone keeps the conversation
+  };
 
   @override
   Future<int> countTokens(ChatRequest request) async {
-    final json = await call(Uri.https(_host, '/v1/responses/input_tokens'),
-        _headers, _input(request));
+    final json = await call(
+      Uri.https(_host, '/v1/responses/input_tokens'),
+      _headers,
+      _input(request),
+    );
     return json['input_tokens'] as int;
   }
 
@@ -38,7 +41,10 @@ class OpenAiClient extends AiClient {
   Stream<AiEvent> stream(ChatRequest request) async* {
     var refused = false;
     await for (final event in events(
-        Uri.https(_host, '/v1/responses'), _headers, body(request))) {
+      Uri.https(_host, '/v1/responses'),
+      _headers,
+      body(request),
+    )) {
       switch (event['type']) {
         case 'response.output_text.delta':
           yield AiEvent(text: event['delta'] as String);
@@ -49,27 +55,30 @@ class OpenAiClient extends AiClient {
           final u = response['usage'] as Map<String, dynamic>? ?? const {};
           final cached =
               (u['input_tokens_details'] as Map?)?['cached_tokens'] as int? ??
-                  0;
+              0;
           final reason =
               (response['incomplete_details'] as Map?)?['reason'] as String?;
           yield AiEvent(
             stopReason: refused || reason == 'content_filter'
                 ? 'refusal'
                 : event['type'] == 'response.incomplete'
-                    ? 'max_tokens'
-                    : 'end_turn',
+                ? 'max_tokens'
+                : 'end_turn',
             usage: AiUsage(
-                fresh: (u['input_tokens'] as int? ?? 0) - cached,
-                cached: cached),
+              fresh: (u['input_tokens'] as int? ?? 0) - cached,
+              cached: cached,
+            ),
           );
           return;
         case 'response.failed':
-          throw AiException((event['response']['error'] as Map?)?['message']
-                  as String? ??
-              'The answer failed.');
+          throw AiException(
+            (event['response']['error'] as Map?)?['message'] as String? ??
+                'The answer failed.',
+          );
         case 'error':
           throw AiException(
-              event['message'] as String? ?? 'The answer failed.');
+            event['message'] as String? ?? 'The answer failed.',
+          );
       }
     }
     throw AiClient.unfinished;

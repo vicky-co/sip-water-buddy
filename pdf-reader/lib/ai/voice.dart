@@ -24,11 +24,13 @@ class VoiceInput {
       throw const VoiceException('Voice input works on Android only.');
     } on PlatformException catch (e) {
       throw VoiceException(switch (e.code) {
-        'unavailable' => 'This phone has no offline speech recognition '
-            '(it needs Android 12 or later).',
+        'unavailable' =>
+          'This phone has no offline speech recognition '
+              '(it needs Android 12 or later).',
         'denied' => 'Allow the microphone to speak your question.',
-        'language' => 'Your language is not downloaded for offline speech. '
-            'Add it in the phone\u2019s voice input settings.',
+        'language' =>
+          'Your language is not downloaded for offline speech. '
+              'Add it in the phone\u2019s voice input settings.',
         'silence' => 'Did not catch that. Try again.',
         _ => 'Voice input failed. Try again.',
       });

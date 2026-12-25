@@ -8,14 +8,15 @@ class ClaudeClient extends AiClient {
   String get label => 'Claude';
 
   Map<String, String> _headers(bool fallbacks) => {
-        'x-api-key': apiKey,
-        'anthropic-version': '2026-10-21',
-        if (fallbacks) 'anthropic-beta': 'server-side-fallback-2026-07-01',
-      };
+    'x-api-key': apiKey,
+    'anthropic-version': '2026-10-21',
+    if (fallbacks) 'anthropic-beta': 'server-side-fallback-2026-07-01',
+  };
 
   static Map<String, dynamic> body(ChatRequest r) {
     final system = [
-      for (final text in r.system) <String, dynamic>{'type': 'text', 'text': text},
+      for (final text in r.system)
+        <String, dynamic>{'type': 'text', 'text': text},
     ];
     // Cache up to the newest block, and up to the one before it so that the
     // older pages are still a hit after the newest block grows.
@@ -41,10 +42,12 @@ class ClaudeClient extends AiClient {
   Future<int> countTokens(ChatRequest request) async {
     final full = body(request);
     final json = await call(
-        Uri.https('api.anthropic.com', '/v1/messages/count_tokens'),
-        _headers(false), {
-      for (final k in const ['model', 'system', 'messages']) k: full[k],
-    });
+      Uri.https('api.anthropic.com', '/v1/messages/count_tokens'),
+      _headers(false),
+      {
+        for (final k in const ['model', 'system', 'messages']) k: full[k],
+      },
+    );
     return json['input_tokens'] as int;
   }
 
@@ -53,14 +56,16 @@ class ClaudeClient extends AiClient {
     final usage = AiUsage();
     String? stop;
     await for (final event in events(
-        Uri.https('api.anthropic.com', '/v1/messages'),
-        _headers(request.model.fallbacks),
-        body(request))) {
+      Uri.https('api.anthropic.com', '/v1/messages'),
+      _headers(request.model.fallbacks),
+      body(request),
+    )) {
       switch (event['type']) {
         case 'message_start':
           final u = event['message']['usage'] as Map<String, dynamic>;
           usage
-            ..fresh = (u['input_tokens'] as int? ?? 0) +
+            ..fresh =
+                (u['input_tokens'] as int? ?? 0) +
                 (u['cache_creation_input_tokens'] as int? ?? 0)
             ..cached = u['cache_read_input_tokens'] as int? ?? 0;
         case 'content_block_delta':
@@ -75,7 +80,8 @@ class ClaudeClient extends AiClient {
           return;
         case 'error':
           throw AiException(
-              event['error']['message'] as String? ?? 'The answer failed.');
+            event['error']['message'] as String? ?? 'The answer failed.',
+          );
       }
     }
     throw AiClient.unfinished;
