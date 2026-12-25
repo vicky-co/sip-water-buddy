@@ -24,6 +24,7 @@ class SelectionLayer extends StatelessWidget {
     required this.onHighlight,
     required this.onRemoveHighlight,
     required this.onClose,
+    required this.onAskAi,
   });
 
   final List<Rect> rects;
@@ -34,7 +35,7 @@ class SelectionLayer extends StatelessWidget {
   /// A handle was dragged; `true` for the start handle.
   final void Function(bool start, Offset position) onHandle;
   final VoidCallback onHandleEnd;
-  final VoidCallback onDefine, onSave, onRemoveHighlight, onClose;
+  final VoidCallback onDefine, onSave, onRemoveHighlight, onClose, onAskAi;
   final ValueChanged<int> onHighlight;
 
   /// Dictionary actions make sense for a word or a short phrase.
@@ -119,6 +120,7 @@ class SelectionLayer extends StatelessWidget {
           if (isTerm(text))
             action(saved ? Icons.check : Icons.library_add_outlined,
                 saved ? 'Saved' : 'Save word', saved ? null : onSave),
+          action(Icons.auto_awesome, 'Ask AI', onAskAi),
           action(Icons.copy, 'Copy', () {
             Clipboard.setData(ClipboardData(text: text));
             onClose();

@@ -16,10 +16,14 @@ in the spirit of SideBooks. It is a separate Flutter project and shares no code 
 - **Highlights** in four colours: long-press a word, drag the handles to cover more, pick a colour.
   Tap a highlight to recolour or remove it.
 - **Meaning** of a word or short phrase, shown on the page, from a bundled offline English dictionary.
-  Words it lacks are looked up on Wiktionary: only the word is sent, nothing else in the app uses
-  the network, and a switch in the dictionary screen turns this off.
+  Words it lacks are looked up on Wiktionary: only the word is sent, and a switch in the dictionary screen turns this off.
 - **Dictionary**: save words with their meanings. Each book has its own list, and the shelf has one
   for all books, with the book, page and sentence each word came from.
+- **Ask Claude**: a conversation about the book, or anything else. Connect your own
+  [Claude API key](https://platform.claude.com/); usage is billed to it. It shares only the pages
+  you have read unless you confirm sharing the whole PDF. Extracted text and the conversation are
+  kept per book, and repeated requests use prompt caching. Nothing is sent until you press send
+  (connecting and measuring the whole PDF use the free token count).
 - One screen per book lists its highlights, bookmarks and words; tap one to jump there.
   Open it from the reader's top bar or by long-pressing the book.
 

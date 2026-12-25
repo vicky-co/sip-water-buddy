@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../ai/book_chat.dart';
+import '../ai/claude_client.dart';
 import '../notes/notes_store.dart';
 import 'book.dart';
 
@@ -24,10 +26,23 @@ class LibraryStore extends ChangeNotifier {
 
   /// Whether words missing from the bundled dictionary are looked up online.
   bool get onlineMeanings => _onlineMeanings;
-  Future<void> setOnlineMeanings(bool value) async {
+  Future<void> setOnlineMeanings(bool value) {
     _onlineMeanings = value;
+    return _saveSettings();
+  }
+
+  AiModel _aiModel = aiModels.first;
+  AiModel get aiModel => _aiModel;
+  Future<void> setAiModel(String id) {
+    _aiModel = aiModels.firstWhere((m) => m.id == id,
+        orElse: () => aiModels.first);
+    return _saveSettings();
+  }
+
+  Future<void> _saveSettings() {
     notifyListeners();
-    await _settings.writeAsString(jsonEncode({'onlineMeanings': value}));
+    return _settings.writeAsString(jsonEncode(
+        {'onlineMeanings': _onlineMeanings, 'aiModel': _aiModel.id}));
   }
 
   File get _index => File(p.join(root.path, 'library.json'));
@@ -58,6 +73,8 @@ class LibraryStore extends ChangeNotifier {
       try {
         final j = jsonDecode(await _settings.readAsString()) as Map;
         _onlineMeanings = j['onlineMeanings'] != false;
+        _aiModel = aiModels.firstWhere((m) => m.id == j['aiModel'],
+            orElse: () => aiModels.first);
       } catch (_) {
         _onlineMeanings = false; // unreadable: don't send anything
       }
@@ -92,7 +109,8 @@ class LibraryStore extends ChangeNotifier {
 
   Future<void> remove(Book book) async {
     _books.remove(book);
-    for (final f in [pdfOf(book), coverOf(book)]) {
+    final chat = BookFiles(root, book.id);
+    for (final f in [pdfOf(book), coverOf(book), chat.text, chat.chat]) {
       if (await f.exists()) await f.delete();
     }
     await notes.forgetBook(book.id);

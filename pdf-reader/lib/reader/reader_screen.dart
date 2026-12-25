@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ai/chat_screen.dart';
 import '../dictionary/dictionary.dart';
 import '../library/book.dart';
 import '../library/library_store.dart';
@@ -53,7 +55,42 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _reopenMeaning = false; // a handle drag closed an open meaning
   int _press = 0; // drops a long press that was superseded while loading
 
+  Timer? _reading; // counts a page as read once it has stayed on screen
+  int? _timedPage;
+
   NotesStore get notes => widget.store.notes;
+
+  void _timeReading(bool two) {
+    if (_timedPage == book.page) return;
+    _timedPage = book.page;
+    _reading?.cancel();
+    final shown = [
+      book.page,
+      if (two && book.page > 0 && book.page + 1 < book.pageCount)
+        book.page + 1,
+    ];
+    _reading = Timer(const Duration(seconds: 2), () {
+      final before = book.read.length;
+      book.read.addAll(shown);
+      if (book.read.length != before) widget.store.save();
+    });
+  }
+
+  Future<void> _askAi([String? selection]) async {
+    _clearSelection();
+    book.read.add(book.page);
+    final pdf = _pdf!;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChatScreen(
+        store: widget.store,
+        book: book,
+        selection: selection,
+        extractPages: () async => [
+          for (var i = 0; i < pdf.pageCount; i++) (await pdf.text(i)).text,
+        ],
+      ),
+    ));
+  }
 
   Book get book => widget.book;
 
@@ -83,6 +120,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   @override
   void dispose() {
+    _reading?.cancel();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     for (final image in _pages.values) {
       image.dispose();
@@ -425,6 +463,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       onHighlight: _highlight,
       onRemoveHighlight: _removeHighlight,
       onClose: _clearSelection,
+      onAskAi: () => _askAi(selected),
     );
   }
 
@@ -473,6 +512,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         }
       }
       _fillCache(two);
+      _timeReading(two);
 
       return Stack(children: [
         Positioned.fill(
@@ -548,6 +588,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
         foregroundColor: Colors.white,
         title: Text(book.title, overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: 'Ask Claude',
+            icon: const Icon(Icons.auto_awesome),
+            onPressed: _askAi,
+          ),
           IconButton(
             tooltip: notes.isBookmarked(book.id, book.page)
                 ? 'Remove bookmark'
