@@ -128,7 +128,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
   }
 
-  /// The page image with its highlights, so that they curl with the paper.
+  /// Every leaf of the book has one shape, taken from its first inside page.
+  double get _sheetAspect => _pdf!.aspectOf(book.pageCount > 1 ? 1 : 0);
+
+  /// Where the page's own content lies on its leaf.
+  Rect _contentOf(int index) =>
+      fitInSheet(_pdf!.aspectOf(index), _sheetAspect);
+
+  /// The page image with its highlights, so that they curl with the paper,
+  /// on white margins if its shape differs from the rest of the book.
   ui.Image? _image(int index) {
     final base = _pages[index];
     if (base == null) return null;
@@ -136,9 +144,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (existing != null) return existing;
     final marks =
         notes.highlights(book.id).where((h) => h.page == index).toList();
-    if (marks.isEmpty) return base;
+    final content = _contentOf(index);
+    final odd = content.width < 0.99 || content.height < 0.99;
+    if (marks.isEmpty && !odd) return base;
+
+    final width = (base.width / content.width).round();
+    final height = (base.height / content.height).round();
+    final at = Offset(content.left * width, content.top * height);
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..drawImage(base, Offset.zero, Paint());
+    final canvas = Canvas(recorder)
+      ..drawColor(Colors.white, BlendMode.src)
+      ..drawImage(base, at, Paint());
     for (final h in marks) {
       // Multiply keeps the black of the text under the colour.
       final paint = Paint()
@@ -147,12 +163,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
       for (final r in h.rects) {
         canvas.drawRect(
             Rect.fromLTRB(r.left * base.width, r.top * base.height,
-                r.right * base.width, r.bottom * base.height),
+                    r.right * base.width, r.bottom * base.height)
+                .shift(at),
             paint);
       }
     }
     final picture = recorder.endRecording();
-    final image = picture.toImageSync(base.width, base.height);
+    final image = picture.toImageSync(width, height);
     picture.dispose();
     return _marked[index] = image;
   }
@@ -168,11 +185,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final rects = _turner.currentState?.pageRects() ?? const {};
     for (final e in rects.entries) {
       if (!e.value.contains(position)) continue;
-      final p = position - e.value.topLeft;
-      return (e.key, Offset(p.dx / e.value.width, p.dy / e.value.height),
-          e.value);
+      return (e.key, _onPage(e.key, e.value, position), e.value);
     }
     return null;
+  }
+
+  /// A position in the reader as fractions of a page's content.
+  Offset _onPage(int page, Rect leaf, Offset position) {
+    final c = _contentOf(page);
+    final p = position - leaf.topLeft;
+    return Offset((p.dx / leaf.width - c.left) / c.width,
+        (p.dy / leaf.height - c.top) / c.height);
   }
 
   Future<void> _longPress(Offset position) async {
@@ -200,9 +223,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final s = _selection;
     final rect = _turner.currentState?.pageRects()[s?.page];
     if (s == null || rect == null) return null;
-    final p = position - rect.topLeft;
-    return s.text.charAt(Offset(p.dx / rect.width, p.dy / rect.height),
-        slack: 0.08);
+    return s.text.charAt(_onPage(s.page, rect, position), slack: 0.08);
   }
 
   void _longPressDrag(Offset position) {
@@ -344,9 +365,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final s = _selection!;
     final page = _turner.currentState?.pageRects()[s.page];
     if (page == null) return const SizedBox.shrink();
+    final c = _contentOf(s.page);
     Offset onScreen(double x, double y) => MatrixUtils.transformPoint(
         _zoom.value,
-        page.topLeft + Offset(x * page.width, y * page.height));
+        page.topLeft +
+            Offset((c.left + x * c.width) * page.width,
+                (c.top + y * c.height) * page.height));
     final selected = s.text.textFor(s.start, s.end);
     return SelectionLayer(
       rects: [
@@ -432,7 +456,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             child: PageTurner(
               key: _turner,
               pageCount: book.pageCount,
-              pageAspect: _pdf!.aspectOf(book.page),
+              pageAspect: _sheetAspect,
               image: _image,
               spread: PageTurner.spreadOfPage(book.page, two),
               onSpreadChanged: (s) => _goTo(PageTurner.firstPageOf(s, two)),

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'curl_geometry.dart';
@@ -69,6 +70,7 @@ class PageTurnerState extends State<PageTurner>
   Offset _corner = Offset.zero; // where the dragged corner currently is
   Offset _from = Offset.zero, _to = Offset.zero;
   bool _commit = false;
+  bool _cancelled = false; // the system took the touch away mid-drag
 
   Size _page = Size.zero;
   Offset _spine = Offset.zero;
@@ -164,6 +166,11 @@ class PageTurnerState extends State<PageTurner>
 
   void _dragEnd(DragEndDetails d) {
     if (_direction == 0) return;
+    if (_cancelled) {
+      _commit = false;
+      _settle(_direction > 0 ? _rest : _turned);
+      return;
+    }
     var v = d.velocity.pixelsPerSecond.dx;
     if (widget.rightToLeft) v = -v;
     final flicked = v.abs() > 350;
@@ -258,11 +265,8 @@ class PageTurnerState extends State<PageTurner>
       final curl = turning
           ? CurlGeometry.drag(_page, _cornerY, _corner)
           : CurlGeometry.flat(_page);
-      return GestureDetector(
+      final turnDrag = GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: widget.canTurn ? _dragStart : null,
-        onHorizontalDragUpdate: widget.canTurn ? _dragUpdate : null,
-        onHorizontalDragEnd: widget.canTurn ? _dragEnd : null,
         onTapUp: _tap,
         onLongPressStart: widget.onLongPressAt == null
             ? null
@@ -287,7 +291,57 @@ class PageTurnerState extends State<PageTurner>
           ),
         ),
       );
+      return Listener(
+        onPointerDown: (_) => _cancelled = false,
+        onPointerCancel: (_) => _cancelled = true,
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          gestures: {
+            if (widget.canTurn)
+              _TurnRecognizer:
+                  GestureRecognizerFactoryWithHandlers<_TurnRecognizer>(
+                _TurnRecognizer.new,
+                (r) => r
+                  ..dragStartBehavior = DragStartBehavior.down
+                  ..onStart = _dragStart
+                  ..onUpdate = _dragUpdate
+                  ..onEnd = _dragEnd,
+              ),
+          },
+          child: turnDrag,
+        ),
+      );
     });
+  }
+}
+
+/// A one-finger drag. A second finger landing before the drag has begun means
+/// a pinch, so it steps aside and lets the zoom have both.
+class _TurnRecognizer extends HorizontalDragGestureRecognizer {
+  int? _finger;
+  bool _turning = false;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (_finger == null) {
+      _finger = event.pointer;
+      super.addAllowedPointer(event);
+    } else if (!_turning) {
+      resolve(GestureDisposition.rejected);
+    }
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    _turning = true;
+    super.acceptGesture(pointer);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    super.didStopTrackingLastPointer(pointer);
+    _finger = null;
+    _turning = false;
   }
 }
 

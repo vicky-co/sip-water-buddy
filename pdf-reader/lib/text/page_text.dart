@@ -1,6 +1,12 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+/// Where a page of shape [page] sits inside a sheet of shape [sheet] (both
+/// width / height), as fractions of the sheet: centred, never stretched.
+Rect fitInSheet(double page, double sheet) => page > sheet
+    ? Rect.fromLTWH(0, (1 - sheet / page) / 2, 1, sheet / page)
+    : Rect.fromLTWH((1 - page / sheet) / 2, 0, page / sheet, 1);
+
 /// The text of one page with where each character sits, as fractions of the
 /// page (0..1 from the top left).
 class PageText {

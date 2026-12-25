@@ -47,6 +47,12 @@ void main() {
     });
   });
 
+  test('an odd-sized page is centred on its leaf, not stretched', () {
+    expect(fitInSheet(0.7, 0.7), const Rect.fromLTWH(0, 0, 1, 1));
+    expect(fitInSheet(1.4, 0.7), const Rect.fromLTWH(0, 0.25, 1, 0.5));
+    expect(fitInSheet(0.35, 0.7), const Rect.fromLTWH(0.25, 0, 0.5, 1));
+  });
+
   group('dictionary', () {
     final dictionary = Dictionary();
 
