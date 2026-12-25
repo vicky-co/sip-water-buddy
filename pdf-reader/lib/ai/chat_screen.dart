@@ -415,6 +415,9 @@ class ChatScreenState extends State<ChatScreen> {
                               padding: const WidgetStatePropertyAll(
                                 EdgeInsets.zero,
                               ),
+                              minimumSize: const WidgetStatePropertyAll(
+                                Size(0, 32),
+                              ),
                             ),
                             onPressed: pages == null
                                 ? null
