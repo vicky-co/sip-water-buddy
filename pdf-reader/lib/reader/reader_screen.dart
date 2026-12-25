@@ -589,7 +589,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         title: Text(book.title, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
-            tooltip: 'Ask Claude',
+            tooltip: 'Ask AI',
             icon: const Icon(Icons.auto_awesome),
             onPressed: _askAi,
           ),

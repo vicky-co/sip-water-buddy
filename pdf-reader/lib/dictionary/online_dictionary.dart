@@ -8,7 +8,7 @@ typedef Fetch = Future<(int, String)> Function(Uri url);
 
 /// Definitions from Wiktionary, for words the bundled dictionary lacks.
 ///
-/// This is the only part of the app that uses the network, and the word being
+/// Apart from Ask AI, this is the only part of the app that uses the network, and the word being
 /// looked up is the only thing it sends.
 class OnlineDictionary {
   OnlineDictionary({Fetch? fetch}) : _fetch = fetch ?? _get;

@@ -7,18 +7,23 @@ import 'package:pagely/ai/api_key.dart';
 import 'package:pagely/ai/book_chat.dart';
 import 'package:pagely/ai/chat_screen.dart';
 import 'package:pagely/ai/claude_client.dart';
+import 'package:pagely/ai/gemini_client.dart';
+import 'package:pagely/ai/openai_client.dart';
 import 'package:pagely/library/book.dart';
 import 'package:pagely/library/library_store.dart';
 
 class MemoryKeys extends ApiKeyStore {
-  String? value = 'sk-test';
+  final values = {for (final p in AiProvider.values) p: 'key-${p.name}'};
   @override
-  Future<String?> read() async => value;
+  Future<String?> read(AiProvider p) async => values[p];
   @override
-  Future<void> write(String key) async => value = key;
+  Future<void> write(AiProvider p, String key) async => values[p] = key;
   @override
-  Future<void> delete() async => value = null;
+  Future<void> delete(AiProvider p) async => values.remove(p);
 }
+
+List<String> data(List<Map<String, dynamic>> events) =>
+    [for (final e in events) ...['data: ${jsonEncode(e)}', '']];
 
 List<String> sse(String answer, {String stop = 'end_turn'}) => [
       for (final e in [
@@ -46,15 +51,18 @@ List<String> sse(String answer, {String stop = 'end_turn'}) => [
 
 void main() {
   final pages = [for (var i = 1; i <= 50; i++) 'words of page $i'];
-  Map<String, dynamic> request(Iterable<int> shared,
+  ChatRequest chat(Iterable<int> shared,
           {AiModel? model, List<ChatTurn>? history}) =>
       buildRequest(
-        model: model ?? aiModels.first,
+        model: model ?? AiProvider.claude.models.first,
         title: 'T',
         pages: pages,
         shared: shared,
         history: history ?? [ChatTurn(true, 'q')],
       );
+  Map<String, dynamic> request(Iterable<int> shared,
+          {AiModel? model, List<ChatTurn>? history}) =>
+      ClaudeClient.body(chat(shared, model: model, history: history));
 
   test('only the shared pages are sent', () {
     final body = jsonEncode(request([0, 1]));
@@ -74,7 +82,7 @@ void main() {
 
   test('fallbacks go with the models that offer them', () {
     expect(request([0])['fallbacks'], 'default');
-    expect(request([0], model: aiModels.last).containsKey('fallbacks'), isFalse);
+    expect(request([0], model: AiProvider.claude.models.last).containsKey('fallbacks'), isFalse);
   });
 
   test('a long conversation is trimmed to start on a question', () {
@@ -90,17 +98,99 @@ void main() {
   test('the answer streams in; errors are explained', () async {
     ClaudeClient answering(int status, List<String> lines) => ClaudeClient('k',
         post: (_, _, _) async => (status, Stream.fromIterable(lines)));
+    final q = chat([0]);
 
-    final events = await answering(200, sse('Hello')).stream({}).toList();
+    final events = await answering(200, sse('Hello')).stream(q).toList();
     expect(events.map((e) => e.text).join(), 'Hello');
     expect(events.last.stopReason, 'end_turn');
-    expect(events.last.usage!.cacheRead, 900);
+    expect(events.last.usage!.cached, 900);
 
-    await expectLater(answering(401, ['{}']).stream({}).toList(),
+    await expectLater(answering(401, ['{}']).stream(q).toList(),
         throwsA(isA<AiException>()));
     await expectLater(
-        answering(200, sse('Hi').sublist(0, 9)).stream({}).toList(),
+        answering(200, sse('Hi').sublist(0, 9)).stream(q).toList(),
         throwsA(isA<AiException>()));
+  });
+
+  group('other providers', () {
+    late Uri url;
+    late Map<String, String> headers;
+    AiClient answering(AiProvider p, List<String> lines, [int status = 200]) =>
+        p.client('secret', post: (u, h, _) async {
+          url = u;
+          headers = h;
+          return (status, Stream.fromIterable(lines));
+        });
+
+    ChatRequest asking(AiProvider p) => chat([0], model: p.models.first,
+        history: [ChatTurn(true, 'a'), ChatTurn(false, 'b'), ChatTurn(true, 'c')]);
+
+    test('Gemini: request and streamed answer', () async {
+      const p = AiProvider.gemini;
+      final body = GeminiClient.body(asking(p));
+      expect(body['system_instruction'], contains('words of page 1'));
+      expect([for (final s in body['input'] as List) s['type']],
+          ['user_input', 'model_output', 'user_input']);
+      expect(body['store'], isFalse);
+
+      final events = await answering(p, data([
+        {'event_type': 'step.delta', 'delta': {'type': 'thought_summary'}},
+        {'event_type': 'step.delta', 'delta': {'type': 'text', 'text': 'Hi'}},
+        {
+          'event_type': 'interaction.completed',
+          'interaction': {
+            'status': 'completed',
+            'usage': {'total_input_tokens': 100, 'total_cached_tokens': 60}
+          }
+        },
+      ])).stream(asking(p)).toList();
+      expect(events.map((e) => e.text).join(), 'Hi');
+      expect((events.last.usage!.fresh, events.last.usage!.cached), (40, 60));
+      expect(url.path, '/v1beta/interactions');
+      expect(url.toString(), isNot(contains('secret')));
+      expect(headers['x-goog-api-key'], 'secret');
+    });
+
+    test('ChatGPT: request and streamed answer', () async {
+      const p = AiProvider.chatgpt;
+      final body = OpenAiClient.body(asking(p));
+      expect(body['instructions'], contains('words of page 1'));
+      expect([for (final m in body['input'] as List) m['role']],
+          ['user', 'assistant', 'user']);
+      expect(body['store'], isFalse);
+
+      final events = await answering(p, data([
+        {'type': 'response.output_text.delta', 'delta': 'Hi'},
+        {
+          'type': 'response.completed',
+          'response': {
+            'usage': {
+              'input_tokens': 100,
+              'input_tokens_details': {'cached_tokens': 60}
+            }
+          }
+        },
+      ])).stream(asking(p)).toList();
+      expect(events.map((e) => e.text).join(), 'Hi');
+      expect(events.last.stopReason, 'end_turn');
+      expect((events.last.usage!.fresh, events.last.usage!.cached), (40, 60));
+      expect(url.path, '/v1/responses');
+      expect(headers['authorization'], 'Bearer secret');
+    });
+
+    test('failures and cut-off answers are errors', () async {
+      for (final p in AiProvider.values) {
+        await expectLater(answering(p, ['{}'], 401).stream(asking(p)).toList(),
+            throwsA(isA<AiException>()));
+        await expectLater(answering(p, []).stream(asking(p)).toList(),
+            throwsA(isA<AiException>()));
+      }
+      await expectLater(
+          answering(AiProvider.chatgpt, data([
+            {'type': 'response.failed', 'response': {'error': {'message': 'no'}}}
+          ])).stream(asking(AiProvider.chatgpt)).toList(),
+          throwsA(isA<AiException>()));
+    });
   });
 
   group('chat screen', () {
@@ -132,10 +222,16 @@ void main() {
           book: Book(id: 'b', title: 'T', page: 1, read: {0}),
           keys: MemoryKeys(),
           extractPages: () async => pages,
-          client: (key) => ClaudeClient(key, post: (url, _, body) async {
-            sent.add(jsonDecode(body) as Map<String, dynamic>);
+          client: (p, key) => p.client(key, post: (url, _, body) async {
+            sent.add(jsonDecode(body!) as Map<String, dynamic>);
             if (url.path.endsWith('count_tokens')) {
               return (200, Stream.value('{"input_tokens": 250000}'));
+            }
+            if (url.host == 'api.openai.com') {
+              return (200, Stream.fromIterable(data([
+                {'type': 'response.output_text.delta', 'delta': 'From ChatGPT'},
+                {'type': 'response.completed', 'response': {}},
+              ])));
             }
             return (status, Stream.fromIterable(sse('An answer')));
           }),
@@ -160,6 +256,27 @@ void main() {
       expect(body, isNot(contains('words of page 3')));
       final saved = await tester.runAsync(BookFiles(dir, 'b').history);
       expect(saved!.map((t) => t.text), ['Who is the keeper?', 'An answer']);
+    });
+
+    testWidgets('switching assistant keeps the conversation', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Whole PDF'));
+      await settle(tester);
+      await tester.tap(find.text('Share whole PDF'));
+      await settle(tester);
+      await ask(tester, 'first');
+      await tester.tap(find.byTooltip('Connection and model'));
+      await settle(tester);
+      await tester.tap(find.text('ChatGPT'));
+      await settle(tester);
+      await tester.pageBack();
+      await settle(tester);
+      expect(find.text('Ask ChatGPT'), findsOneWidget);
+      await ask(tester, 'second');
+      expect(find.text('From ChatGPT'), findsOneWidget);
+      expect([for (final m in sent.last['input'] as List) m['role']],
+          ['user', 'assistant', 'user']);
+      expect(jsonEncode(sent.last), isNot(contains('words of page 50')));
     });
 
     testWidgets('the whole PDF is sent only after confirming', (tester) async {

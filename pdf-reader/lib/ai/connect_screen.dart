@@ -2,21 +2,22 @@ import 'package:flutter/material.dart';
 
 import '../library/library_store.dart';
 import 'api_key.dart';
-import 'claude_client.dart';
+import 'ai_client.dart';
 
-/// Connects or disconnects Claude, and picks the model. Pops true once a key
-/// is in place.
+/// Picks the assistant and model, and connects or disconnects its key. Pops
+/// true once a key is in place.
 class ConnectScreen extends StatefulWidget {
   const ConnectScreen({
     super.key,
     required this.store,
     this.keys = const ApiKeyStore(),
-    this.client = ClaudeClient.new,
+    this.client,
   });
 
   final LibraryStore store;
   final ApiKeyStore keys;
-  final ClaudeClient Function(String key) client;
+  /// Replaces the real client in tests.
+  final AiClient Function(AiProvider provider, String key)? client;
 
   @override
   State<ConnectScreen> createState() => _ConnectScreenState();
@@ -27,12 +28,23 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _connected = false, _busy = false;
   String? _error;
 
+  AiProvider get _provider => widget.store.aiProvider;
+
   @override
   void initState() {
     super.initState();
-    widget.keys.read().then((k) {
-      if (mounted) setState(() => _connected = k != null);
-    });
+    _check();
+  }
+
+  Future<void> _check() async {
+    final provider = _provider;
+    String? key;
+    try {
+      key = await widget.keys.read(provider);
+    } catch (_) {}
+    if (mounted && provider == _provider) {
+      setState(() => _connected = key != null);
+    }
   }
 
   @override
@@ -41,53 +53,74 @@ class _ConnectScreenState extends State<ConnectScreen> {
     super.dispose();
   }
 
+  Future<void> _choose(AiProvider provider) async {
+    _key.clear();
+    final saved = widget.store.setAiProvider(provider);
+    setState(() {
+      _connected = false;
+      _error = null;
+    });
+    await _check();
+    await saved;
+  }
+
   Future<void> _connect() async {
     final key = _key.text.trim();
     if (key.isEmpty) return;
+    final provider = _provider;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      // Counting tokens costs nothing and proves the key works.
-      await widget.client(key).countTokens({
-        'model': widget.store.aiModel.id,
-        'messages': [
-          {'role': 'user', 'content': 'hi'}
-        ],
-      });
-      await widget.keys.write(key);
+      // Counting tokens generates no answer, and still proves the key works.
+      final client =
+          widget.client?.call(provider, key) ?? provider.client(key);
+      await client.countTokens(ChatRequest(
+          model: widget.store.aiModel,
+          system: const ['Reading assistant.'],
+          turns: [ChatTurn(true, 'hi')]));
+      await widget.keys.write(provider, key);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = e is AiException ? e.message : 'Could not reach Claude.';
+        _error = e is AiException
+            ? e.message
+            : 'Could not reach ${provider.label}.';
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final provider = _provider;
     return Scaffold(
-      appBar: AppBar(title: const Text('Connect Claude')),
+      appBar: AppBar(title: const Text('Connect an assistant')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text(
-            'Paste a Claude API key from platform.claude.com (API keys). '
-            'Usage is billed to that account. A claude.ai Pro or Max '
-            'subscription does not include API access.\n\n'
-            'When you ask a question, your question and the pages you share '
-            'are sent to Anthropic. The key stays in this phone\u2019s '
-            'encrypted storage.'),
+        SegmentedButton<AiProvider>(
+          segments: [
+            for (final p in AiProvider.values)
+              ButtonSegment(value: p, label: Text(p.label)),
+          ],
+          selected: {provider},
+          onSelectionChanged: _busy ? null : (s) => _choose(s.first),
+        ),
+        const SizedBox(height: 16),
+        Text('Paste ${provider.keyHelp} Usage is billed to that account.\n\n'
+            'When you ask a question, your question, the conversation so far '
+            'and the pages you share are sent to ${provider.company}. The key '
+            'stays in this phone\u2019s encrypted storage.'),
         const SizedBox(height: 16),
         if (_connected) ...[
-          const ListTile(
+          ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.check_circle, color: Colors.green),
-              title: Text('Claude is connected')),
+              leading: const Icon(Icons.check_circle, color: Colors.green),
+              title: Text('${provider.label} is connected')),
           OutlinedButton(
             onPressed: () async {
-              await widget.keys.delete();
+              await widget.keys.delete(provider);
               if (mounted) setState(() => _connected = false);
             },
             child: const Text('Disconnect and delete the key'),
@@ -115,13 +148,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
             groupValue: widget.store.aiModel.id,
             onChanged: (id) => widget.store.setAiModel(id!),
             child: Column(children: [
-              for (final m in aiModels)
+              for (final m in widget.store.aiProvider.models)
                 RadioListTile(
                   value: m.id,
                   title: Text(m.name),
-                  subtitle: Text(
-                      '${m.note} \u00b7 \$${m.inputPrice} per million '
-                      'input tokens'),
+                  subtitle: Text(m.inputPrice == null
+                      ? m.note
+                      : '${m.note} \u00b7 \$${m.inputPrice} per million '
+                          'input tokens'),
                 ),
             ]),
           ),

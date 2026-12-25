@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../ai/book_chat.dart';
-import '../ai/claude_client.dart';
 import '../notes/notes_store.dart';
 import 'book.dart';
 
@@ -31,18 +30,30 @@ class LibraryStore extends ChangeNotifier {
     return _saveSettings();
   }
 
-  AiModel _aiModel = aiModels.first;
-  AiModel get aiModel => _aiModel;
+  AiProvider _provider = AiProvider.claude;
+  final Map<String, String> _models = {}; // chosen model per provider
+
+  AiProvider get aiProvider => _provider;
+  AiModel get aiModel => _provider.model(_models[_provider.name]);
+
+  Future<void> setAiProvider(AiProvider value) {
+    _provider = value;
+    return _saveSettings();
+  }
+
   Future<void> setAiModel(String id) {
-    _aiModel = aiModels.firstWhere((m) => m.id == id,
-        orElse: () => aiModels.first);
+    _models[_provider.name] = id;
     return _saveSettings();
   }
 
   Future<void> _saveSettings() {
     notifyListeners();
     return _settings.writeAsString(jsonEncode(
-        {'onlineMeanings': _onlineMeanings, 'aiModel': _aiModel.id}));
+        {
+      'onlineMeanings': _onlineMeanings,
+      'aiProvider': _provider.name,
+      'aiModels': _models,
+    }));
   }
 
   File get _index => File(p.join(root.path, 'library.json'));
@@ -73,8 +84,13 @@ class LibraryStore extends ChangeNotifier {
       try {
         final j = jsonDecode(await _settings.readAsString()) as Map;
         _onlineMeanings = j['onlineMeanings'] != false;
-        _aiModel = aiModels.firstWhere((m) => m.id == j['aiModel'],
-            orElse: () => aiModels.first);
+        _provider = AiProvider.values.firstWhere(
+            (v) => v.name == j['aiProvider'],
+            orElse: () => AiProvider.claude);
+        _models.addAll({
+          if (j['aiModel'] is String) 'claude': j['aiModel'] as String,
+          ...?(j['aiModels'] as Map?)?.cast<String, String>(),
+        });
       } catch (_) {
         _onlineMeanings = false; // unreadable: don't send anything
       }

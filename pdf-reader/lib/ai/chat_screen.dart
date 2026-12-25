@@ -6,7 +6,6 @@ import '../library/book.dart';
 import '../library/library_store.dart';
 import 'api_key.dart';
 import 'book_chat.dart';
-import 'claude_client.dart';
 import 'connect_screen.dart';
 
 /// A conversation about one book.
@@ -18,7 +17,7 @@ class ChatScreen extends StatefulWidget {
     required this.extractPages,
     this.selection,
     this.keys = const ApiKeyStore(),
-    this.client = ClaudeClient.new,
+    this.client,
   });
 
   final LibraryStore store;
@@ -26,7 +25,8 @@ class ChatScreen extends StatefulWidget {
   final Future<List<String>> Function() extractPages;
   final String? selection; // text selected in the reader, to ask about
   final ApiKeyStore keys;
-  final ClaudeClient Function(String key) client;
+  /// Replaces the real client in tests.
+  final AiClient Function(AiProvider provider, String key)? client;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -43,10 +43,23 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _busy = false;
   String _answer = '';
   String? _error, _usage;
-  ClaudeClient? _client;
+  AiClient? _client;
   StreamSubscription<AiEvent>? _stream;
 
   Book get book => widget.book;
+  AiProvider get _provider => widget.store.aiProvider;
+  String get _name => _provider.label;
+
+  AiClient _newClient() =>
+      widget.client?.call(_provider, _key!) ?? _provider.client(_key!);
+
+  Future<String?> _readKey() async {
+    try {
+      return await widget.keys.read(_provider);
+    } catch (_) {
+      return null; // unreadable storage counts as not connected
+    }
+  }
 
   @override
   void initState() {
@@ -59,12 +72,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _load() async {
     final turns = await _files.history();
-    String? key;
-    try {
-      key = await widget.keys.read();
-    } catch (_) {
-      // unreadable storage counts as not connected
-    }
+    final key = await _readKey();
     if (!mounted) return;
     setState(() {
       _turns = turns;
@@ -90,7 +98,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ? Iterable.generate(_pages!.length)
       : {...book.read, book.page};
 
-  Map<String, dynamic> _request(List<ChatTurn> history, {bool? whole}) =>
+  ChatRequest _request(List<ChatTurn> history, {bool? whole}) =>
       buildRequest(
         model: widget.store.aiModel,
         title: book.title,
@@ -99,15 +107,23 @@ class _ChatScreenState extends State<ChatScreen> {
             ? Iterable.generate(_pages!.length)
             : _shared,
         history: history,
+        cacheKey: 'pagely-${book.id}',
       );
 
   Future<void> _connect() async {
+    final before = widget.store.aiModel;
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ConnectScreen(
           store: widget.store, keys: widget.keys, client: widget.client),
     ));
-    final key = await widget.keys.read();
-    if (mounted) setState(() => _key = key);
+    final key = await _readKey();
+    if (!mounted) return;
+    setState(() {
+      _key = key;
+      _error = _usage = null;
+      // Another assistant or model means asking again before sharing it all.
+      if (widget.store.aiModel != before) _wholeBook = false;
+    });
   }
 
   /// Sharing the whole book costs more, so it is measured and confirmed.
@@ -116,23 +132,32 @@ class _ChatScreenState extends State<ChatScreen> {
     int tokens;
     setState(() => _busy = true);
     try {
-      tokens = await widget.client(_key!).countTokens(_request(
-          [ChatTurn(true, 'hi')],
-          whole: true));
+      tokens = await _newClient()
+          .countTokens(_request([ChatTurn(true, 'hi')], whole: true));
     } catch (e) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = e is AiException ? e.message : 'Could not reach Claude.';
+          _error = e is AiException ? e.message : 'Could not reach $_name.';
         });
       }
       return;
     }
     if (!mounted) return;
     setState(() => _busy = false);
-    // Writing the cache costs a quarter more than plain input.
-    final dollars = tokens / 1e6 * model.inputPrice * 1.25;
-    final tooBig = tokens > 900000;
+    final price = model.inputPrice;
+    // Only Claude's limit and price are known here. It charges a quarter
+    // more than plain input to write its cache.
+    final claude = _provider == AiProvider.claude;
+    final tooBig = claude && tokens > 900000;
+    final dollars = price == null ? null : tokens / 1e6 * price * 1.25;
+    final cost = dollars == null
+        ? 'Check ${_provider.company}\u2019s pricing for ${model.name}; '
+            'long documents can cost more.'
+        : 'With ${model.name} the first question costs about '
+            '\$${dollars.toStringAsFixed(dollars < 0.1 ? 3 : 2)}, plus the '
+            'answer. Follow-ups within 5 minutes reuse the cache and cost '
+            'much less.';
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -140,11 +165,8 @@ class _ChatScreenState extends State<ChatScreen> {
         content: Text(tooBig
             ? 'This PDF is about $tokens tokens, more than one request can '
                 'hold.'
-            : 'All ${_pages!.length} pages are about $tokens tokens. With '
-                '${model.name} the first question costs about '
-                '\$${dollars.toStringAsFixed(dollars < 0.1 ? 3 : 2)}, plus '
-                'the answer. Follow-ups within 5 minutes reuse the cache and '
-                'cost much less. It may also reveal pages you have not read.'),
+            : 'All ${_pages!.length} pages are about $tokens tokens. $cost '
+                'It may also reveal pages you have not read.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -172,31 +194,30 @@ class _ChatScreenState extends State<ChatScreen> {
       _error = _usage = null;
     });
     _input.clear();
-    final client = _client = widget.client(_key!);
+    final client = _client = _newClient();
     _stream = client.stream(_request(history)).listen(
       (event) {
         setState(() => _answer += event.text);
         if (event.stopReason != null) _finish(event);
       },
       onError: (Object e) => _fail(
-          e is AiException ? e.message : 'Could not reach Claude.'),
+          e is AiException ? e.message : 'Could not reach $_name.'),
     );
   }
 
   void _finish(AiEvent last) {
     if (last.stopReason == 'refusal') {
-      return _fail('Claude declined to answer that.');
+      return _fail('$_name declined to answer that.');
     }
     var text = _answer;
     if (last.stopReason == 'max_tokens') text += '\n\n(cut off: too long)';
-    if (text.isEmpty) return _fail('Claude sent no answer. Try again.');
+    if (text.isEmpty) return _fail('$_name sent no answer. Try again.');
     final u = last.usage!;
     setState(() {
       _turns = [..._turns, ChatTurn(false, text)];
       _answer = '';
       _busy = false;
-      _usage = '${u.input + u.cacheWrite} new tokens, '
-          '${u.cacheRead} from cache';
+      _usage = '${u.fresh} new tokens, ${u.cached} from cache';
     });
     _files.save(_turns);
   }
@@ -219,7 +240,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final noText = pages != null && pages.every((p) => p.trim().isEmpty);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ask Claude'),
+        title: Text('Ask $_name'),
         actions: [
           if (_turns.isNotEmpty && !_busy)
             IconButton(
@@ -258,10 +279,10 @@ class _ChatScreenState extends State<ChatScreen> {
               ]),
             ),
           if (noText)
-            const Padding(
-              padding: EdgeInsets.all(12),
+            Padding(
+              padding: const EdgeInsets.all(12),
               child: Text('This PDF has no readable text (it may be a scan), '
-                  'so Claude can\u2019t see its pages.'),
+                  'so $_name can\u2019t see its pages.'),
             ),
           Expanded(
             child: ListView(
@@ -286,7 +307,7 @@ class _ChatScreenState extends State<ChatScreen> {
             Padding(
               padding: const EdgeInsets.all(12),
               child: FilledButton(
-                  onPressed: _connect, child: const Text('Connect Claude')),
+                  onPressed: _connect, child: Text('Connect $_name')),
             )
           else
             Padding(

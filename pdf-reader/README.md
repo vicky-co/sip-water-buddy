@@ -19,11 +19,11 @@ in the spirit of SideBooks. It is a separate Flutter project and shares no code 
   Words it lacks are looked up on Wiktionary: only the word is sent, and a switch in the dictionary screen turns this off.
 - **Dictionary**: save words with their meanings. Each book has its own list, and the shelf has one
   for all books, with the book, page and sentence each word came from.
-- **Ask Claude**: a conversation about the book, or anything else. Connect your own
-  [Claude API key](https://platform.claude.com/); usage is billed to it. It shares only the pages
+- **Ask AI**: a conversation about the book, or anything else, with Claude, Gemini or ChatGPT.
+  Connect your own API key for any of them; usage is billed to it. It shares only the pages
   you have read unless you confirm sharing the whole PDF. Extracted text and the conversation are
   kept per book, and repeated requests use prompt caching. Nothing is sent until you press send
-  (connecting and measuring the whole PDF use the free token count).
+  (connecting and measuring the whole PDF only count tokens).
 - One screen per book lists its highlights, bookmarks and words; tap one to jump there.
   Open it from the reader's top bar or by long-pressing the book.
 

@@ -1,142 +1,83 @@
-// Claude's Messages API over plain HTTPS: there is no official Dart SDK.
-import 'dart:convert';
-import 'dart:io';
+// Anthropic's Messages API.
+import 'ai_client.dart';
 
-class AiModel {
-  const AiModel(this.id, this.name, this.note, this.inputPrice,
-      {this.fallbacks = false});
+class ClaudeClient extends AiClient {
+  ClaudeClient(super.apiKey, {super.post});
 
-  final String id, name, note;
-  final double inputPrice; // US dollars per million tokens
-  final bool fallbacks; // retry elsewhere if a safety check declines
-}
-
-const aiModels = [
-  AiModel('claude-opus-5-6', 'Claude Opus 5.6', 'Best answers', 4,
-      fallbacks: true),
-  AiModel('claude-sonnet-5-6', 'Claude Sonnet 5.6', 'Half the price', 2,
-      fallbacks: true),
-  AiModel('claude-haiku-5-5', 'Claude Haiku 5.5', 'Cheapest and quickest', 0.1),
-];
-
-class AiException implements Exception {
-  const AiException(this.message);
-  final String message;
   @override
-  String toString() => message;
-}
+  String get label => 'Claude';
 
-class AiUsage {
-  int input = 0, cacheWrite = 0, cacheRead = 0;
-}
+  Map<String, String> _headers(bool fallbacks) => {
+        'x-api-key': apiKey,
+        'anthropic-version': '2026-10-21',
+        if (fallbacks) 'anthropic-beta': 'server-side-fallback-2026-07-01',
+      };
 
-class AiEvent {
-  const AiEvent({this.text = '', this.stopReason, this.usage});
-  final String text; // the next piece of the answer
-  final String? stopReason; // set on the last event
-  final AiUsage? usage;
-}
-
-/// A POST whose response arrives line by line.
-typedef Post = Future<(int, Stream<String>)> Function(
-    Uri url, Map<String, String> headers, String body);
-
-class ClaudeClient {
-  ClaudeClient(this.apiKey, {Post? post}) : _post = post;
-
-  final String apiKey;
-  final Post? _post;
-  HttpClient? _http;
-
-  Future<(int, Stream<String>)> _send(
-      String path, Map<String, dynamic> body) async {
-    final url = Uri.https('api.anthropic.com', path);
-    final headers = {
-      'content-type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2026-10-21',
-      if (body.containsKey('fallbacks'))
-        'anthropic-beta': 'server-side-fallback-2026-07-01',
+  static Map<String, dynamic> body(ChatRequest r) {
+    final system = [
+      for (final text in r.system) <String, dynamic>{'type': 'text', 'text': text},
+    ];
+    // Cache up to the newest block, and up to the one before it so that the
+    // older pages are still a hit after the newest block grows.
+    for (var i = system.length - 1; i >= 0 && i >= system.length - 2; i--) {
+      system[i]['cache_control'] = {'type': 'ephemeral'};
+    }
+    return {
+      'model': r.model.id,
+      'max_tokens': 64000,
+      'stream': true,
+      'output_config': {'effort': 'medium'},
+      'cache_control': {'type': 'ephemeral'}, // the conversation so far
+      if (r.model.fallbacks) 'fallbacks': 'default',
+      'system': system,
+      'messages': [
+        for (final t in r.turns)
+          {'role': t.fromUser ? 'user' : 'assistant', 'content': t.sent},
+      ],
     };
-    if (_post != null) return _post(url, headers, jsonEncode(body));
-    final client = _http = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
-    final request = await client.postUrl(url);
-    headers.forEach(request.headers.set);
-    request.add(utf8.encode(jsonEncode(body)));
-    final response = await request.close();
-    return (
-      response.statusCode,
-      response.transform(utf8.decoder).transform(const LineSplitter())
-    );
   }
 
-  /// Drops the connection, ending any answer still arriving.
-  void close() => _http?.close(force: true);
-
-  static AiException _failure(int status, String body) {
-    String? detail;
-    try {
-      detail = (jsonDecode(body) as Map)['error']['message'] as String?;
-    } catch (_) {}
-    return AiException(switch (status) {
-      401 => 'Claude did not accept the API key.',
-      413 => 'That is too much text for one request.',
-      429 => 'Rate limit reached. Wait a little and try again.',
-      529 => 'Claude is busy. Try again shortly.',
-      _ => detail ?? 'Claude returned an error ($status).',
+  @override
+  Future<int> countTokens(ChatRequest request) async {
+    final full = body(request);
+    final json = await call(
+        Uri.https('api.anthropic.com', '/v1/messages/count_tokens'),
+        _headers(false), {
+      for (final k in const ['model', 'system', 'messages']) k: full[k],
     });
-  }
-
-  Future<Map<String, dynamic>> _call(
-      String path, Map<String, dynamic> body) async {
-    final (status, lines) = await _send(path, body);
-    final text = await lines.join('\n');
-    if (status != 200) throw _failure(status, text);
-    return jsonDecode(text) as Map<String, dynamic>;
-  }
-
-  /// Input tokens a request would use. Free, so it also checks a key.
-  Future<int> countTokens(Map<String, dynamic> request) async {
-    final body = {
-      for (final k in const ['model', 'system', 'messages'])
-        if (request[k] != null) k: request[k],
-    };
-    final json = await _call('/v1/messages/count_tokens', body);
     return json['input_tokens'] as int;
   }
 
-  Stream<AiEvent> stream(Map<String, dynamic> request) async* {
-    final (status, lines) = await _send('/v1/messages', request);
-    if (status != 200) throw _failure(status, await lines.join('\n'));
+  @override
+  Stream<AiEvent> stream(ChatRequest request) async* {
     final usage = AiUsage();
-    String? stopReason;
-    await for (final line in lines) {
-      if (!line.startsWith('data:')) continue;
-      final event =
-          jsonDecode(line.substring(5).trim()) as Map<String, dynamic>;
+    String? stop;
+    await for (final event in events(
+        Uri.https('api.anthropic.com', '/v1/messages'),
+        _headers(request.model.fallbacks),
+        body(request))) {
       switch (event['type']) {
         case 'message_start':
           final u = event['message']['usage'] as Map<String, dynamic>;
           usage
-            ..input = u['input_tokens'] as int? ?? 0
-            ..cacheWrite = u['cache_creation_input_tokens'] as int? ?? 0
-            ..cacheRead = u['cache_read_input_tokens'] as int? ?? 0;
+            ..fresh = (u['input_tokens'] as int? ?? 0) +
+                (u['cache_creation_input_tokens'] as int? ?? 0)
+            ..cached = u['cache_read_input_tokens'] as int? ?? 0;
         case 'content_block_delta':
           final delta = event['delta'] as Map<String, dynamic>;
           if (delta['type'] == 'text_delta') {
             yield AiEvent(text: delta['text'] as String);
           }
         case 'message_delta':
-          stopReason = event['delta']['stop_reason'] as String?;
+          stop = event['delta']['stop_reason'] as String?;
         case 'message_stop':
-          yield AiEvent(stopReason: stopReason ?? 'end_turn', usage: usage);
+          yield AiEvent(stopReason: stop ?? 'end_turn', usage: usage);
           return;
         case 'error':
           throw AiException(
               event['error']['message'] as String? ?? 'The answer failed.');
       }
     }
-    throw const AiException('The connection ended before the answer did.');
+    throw AiClient.unfinished;
   }
 }
