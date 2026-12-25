@@ -6,6 +6,7 @@ import '../library/book.dart';
 import '../library/library_store.dart';
 import 'api_key.dart';
 import 'book_chat.dart';
+import 'claude_app.dart';
 import 'connect_screen.dart';
 
 /// A conversation about one book.
@@ -18,6 +19,7 @@ class ChatScreen extends StatefulWidget {
     this.selection,
     this.keys = const ApiKeyStore(),
     this.client,
+    this.share = shareWithClaudeApp,
   });
 
   final LibraryStore store;
@@ -27,6 +29,7 @@ class ChatScreen extends StatefulWidget {
   final ApiKeyStore keys;
   /// Replaces the real client in tests.
   final AiClient Function(AiProvider provider, String key)? client;
+  final Future<bool> Function(String text) share;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -183,6 +186,45 @@ class _ChatScreenState extends State<ChatScreen> {
     if (sure == true && mounted) setState(() => _wholeBook = true);
   }
 
+  /// Hands the question and pages to the Claude app, after asking what to send.
+  Future<void> _sendToClaudeApp() async {
+    final all = Iterable<int>.generate(_pages!.length);
+    final read = {...book.read, book.page};
+    final pages = await showDialog<Iterable<int>>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Send to Claude app?'),
+        content: const Text(
+            'What you typed, your page number and the text of the pages open '
+            'in the Claude app, on your own plan, and are kept in its chat '
+            'history. Very long text is cut, keeping the pages nearest yours. '
+            'The whole PDF may reveal pages you have not read.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, all),
+              child: const Text('Send whole PDF')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, read),
+              child: Text('Send pages read (${read.length})')),
+        ],
+      ),
+    );
+    if (pages == null || !mounted) return;
+    final opened = await widget.share(shareText(
+      question: _input.text.trim(),
+      pages: _pages!,
+      shared: pages,
+      current: book.page,
+    ));
+    if (!opened && mounted) {
+      setState(() => _error = 'Could not open the Claude app. Check that it '
+          'is installed.');
+    }
+  }
+
   void _send() {
     final question = _input.text.trim();
     if (question.isEmpty || _busy || _key == null || _pages == null) return;
@@ -305,39 +347,41 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           if (_usage != null)
             Text(_usage!, style: Theme.of(context).textTheme.bodySmall),
-          if (_key == null)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: FilledButton(
-                  onPressed: _connect, child: Text('Connect $_name')),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
-              child: Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    minLines: 1,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                        hintText: 'Ask anything', border: OutlineInputBorder()),
-                  ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+            child: Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                      hintText: 'Ask anything', border: OutlineInputBorder()),
                 ),
-                IconButton(
-                  tooltip: _busy ? 'Stop' : 'Send',
-                  icon: Icon(_busy ? Icons.stop_circle_outlined : Icons.send),
-                  onPressed: _busy
-                      ? (_stream == null
-                          ? null
-                          : () {
-                              _client?.close();
-                              _fail('Stopped.');
-                            })
-                      : (pages == null ? null : _send),
-                ),
-              ]),
+              ),
+              IconButton(
+                tooltip: _busy ? 'Stop' : 'Send',
+                icon: Icon(_busy ? Icons.stop_circle_outlined : Icons.send),
+                onPressed: _busy
+                    ? (_stream == null
+                        ? null
+                        : () {
+                            _client?.close();
+                            _fail('Stopped.');
+                          })
+                    : (pages == null || _key == null ? null : _send),
+              ),
+            ]),
+          ),
+          Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+            if (_key == null)
+              FilledButton(onPressed: _connect, child: Text('Connect $_name')),
+            TextButton.icon(
+              icon: const Icon(Icons.open_in_new),
+              label: const Text('Send to Claude app'),
+              onPressed: pages == null || _busy ? null : _sendToClaudeApp,
             ),
+          ]),
         ]),
       ),
     );

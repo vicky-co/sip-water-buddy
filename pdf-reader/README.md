@@ -27,7 +27,9 @@ in the spirit of SideBooks. It is a separate Flutter project and shares no code 
 - **What leaves the phone:** a word you look up that the built-in dictionary lacks (to Wiktionary,
   and you can switch that off), and what you ask: your question, that assistant's conversation, the
   shared page text and your page number (only to the assistant selected). The key goes to its own
-  provider. Android backup and device transfer are turned off, so uninstalling loses the library.
+  provider. **Send to Claude app** hands the same kind of text to that app. Android backup and device transfer are turned off, so uninstalling loses the library.
+- **Send to Claude app** (Android): opens your question and pages in the installed Claude app, on
+  your own Claude plan, with no API key. You choose the pages read or the whole PDF each time.
 - One screen per book lists its highlights, bookmarks and words; tap one to jump there.
   Open it from the reader's top bar or by long-pressing the book.
 

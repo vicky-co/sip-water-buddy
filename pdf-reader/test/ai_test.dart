@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pagely/ai/api_key.dart';
 import 'package:pagely/ai/book_chat.dart';
 import 'package:pagely/ai/chat_screen.dart';
+import 'package:pagely/ai/claude_app.dart';
 import 'package:pagely/ai/claude_client.dart';
 import 'package:pagely/ai/gemini_client.dart';
 import 'package:pagely/ai/openai_client.dart';
@@ -62,6 +63,18 @@ void main() {
   Map<String, dynamic> request(Iterable<int> shared,
           {AiModel? model, List<ChatTurn>? history}) =>
       ClaudeClient.body(chat(shared, model: model, history: history));
+
+  test('a long share keeps the pages nearest the current one', () {
+    final text = shareText(
+        question: 'q',
+        pages: pages,
+        shared: Iterable.generate(50),
+        current: 24,
+        limit: 400);
+    expect(text.length, lessThanOrEqualTo(400));
+    expect(text, contains('words of page 25'));
+    expect(text, isNot(contains('words of page 1\n')));
+  });
 
   test('only the shared pages are sent', () {
     final body = jsonEncode(request([0, 1]));
@@ -198,6 +211,9 @@ void main() {
     late List<Map<String, dynamic>> sent;
     late List<String> hosts;
     var status = 200;
+    late List<String> shared;
+    var installed = true;
+    var connected = true;
 
     Future<void> settle(WidgetTester tester) async {
       for (var i = 0; i < 5; i++) {
@@ -211,6 +227,7 @@ void main() {
       status = 200;
       sent = [];
       hosts = [];
+      shared = [];
       await tester.runAsync(() async {
         dir = Directory.systemTemp.createTempSync('chat');
         store = LibraryStore(dir);
@@ -221,7 +238,11 @@ void main() {
         home: ChatScreen(
           store: store,
           book: Book(id: 'b', title: 'T', page: 1, read: {0}),
-          keys: MemoryKeys(),
+          keys: connected ? MemoryKeys() : (MemoryKeys()..values.clear()),
+          share: (text) async {
+            shared.add(text);
+            return installed;
+          },
           extractPages: () async => pages,
           client: (p, key) => p.client(key, post: (url, _, body) async {
             hosts.add(url.host);
@@ -285,6 +306,31 @@ void main() {
       expect(hosts.sublist(0, hosts.length - 1),
           everyElement(anyOf('api.anthropic.com', 'api.openai.com')));
       expect(hosts.where((h) => h == 'api.openai.com'), hasLength(1));
+    });
+
+    testWidgets('sends to the Claude app without a key, after asking',
+        (tester) async {
+      connected = false;
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'Explain this');
+      await tester.tap(find.text('Send to Claude app'));
+      await settle(tester);
+      expect(shared, isEmpty);
+      await tester.tap(find.textContaining('Send pages read'));
+      await settle(tester);
+      expect(shared.single, startsWith('Explain this'));
+      expect(shared.single, contains('words of page 2'));
+      expect(shared.single, isNot(contains('words of page 3')));
+      expect(sent, isEmpty);
+
+      installed = false;
+      await tester.tap(find.text('Send to Claude app'));
+      await settle(tester);
+      await tester.tap(find.text('Send whole PDF'));
+      await settle(tester);
+      expect(shared.last, contains('words of page 50'));
+      expect(find.textContaining('Could not open'), findsOneWidget);
+      connected = installed = true;
     });
 
     testWidgets('the whole PDF is sent only after confirming', (tester) async {
