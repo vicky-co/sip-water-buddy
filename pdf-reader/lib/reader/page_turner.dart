@@ -68,6 +68,12 @@ class PageTurnerState extends State<PageTurner>
   int _direction = 0;
   double _cornerY = 0;
   Offset _corner = Offset.zero; // where the dragged corner currently is
+  Offset _grab = Offset.zero; // where the finger first touched
+  Curve _curve = Curves.easeInOutSine;
+  bool _arc = true; // whether the settle lifts the corner off the edge
+
+  @visibleForTesting
+  Offset get corner => _corner;
   Offset _from = Offset.zero, _to = Offset.zero;
   bool _commit = false;
   bool _cancelled = false; // the system took the touch away mid-drag
@@ -135,21 +141,26 @@ class PageTurnerState extends State<PageTurner>
   Offset get _rest => Offset(_page.width, _cornerY);
   Offset get _turned => Offset(-_page.width, _cornerY);
 
+  /// The corner starts at the page edge and moves with the finger's travel,
+  /// so nothing jumps however far from the edge the swipe began.
   Offset _cornerFor(Offset finger) {
-    // In single-page view the left page is off screen, so going back maps the
-    // whole page width onto the corner's full travel.
-    final x = _direction < 0 && !widget.twoPages
-        ? finger.dx * 2 - _page.width
-        : finger.dx;
-    return Offset(x, finger.dy);
+    final travel = finger - _grab;
+    // In single-page view the left page is off screen, so the corner covers
+    // two page widths while the finger covers one.
+    final gain = widget.twoPages ? 1.0 : 2.0;
+    final from = _direction > 0 ? _rest : _turned;
+    return Offset(
+      (from.dx + travel.dx * gain).clamp(-_page.width, _page.width).toDouble(),
+      from.dy + travel.dy,
+    );
   }
 
   void _dragStart(DragStartDetails d) {
     widget.onTurnStart?.call();
     if (_anim.isAnimating) _finish();
     _direction = 0;
-    _cornerY =
-        _toPage(d.localPosition).dy < _page.height / 2 ? 0 : _page.height;
+    _grab = _toPage(d.localPosition);
+    _cornerY = _grab.dy < _page.height / 2 ? 0 : _page.height;
   }
 
   void _dragUpdate(DragUpdateDetails d) {
@@ -174,12 +185,22 @@ class PageTurnerState extends State<PageTurner>
     var v = d.velocity.pixelsPerSecond.dx;
     if (widget.rightToLeft) v = -v;
     final flicked = v.abs() > 350;
-    final half = widget.twoPages ? 0.0 : _page.width * 0.35;
     final forward = _direction > 0;
-    _commit = flicked
-        ? (forward ? v < 0 : v > 0)
-        : (forward ? _corner.dx < half : _corner.dx > half);
-    _settle(forward == _commit ? _turned : _rest);
+    final start = forward ? _rest : _turned;
+    final progress = (_corner.dx - start.dx).abs() / (_page.width * 2);
+    _commit = flicked ? (forward ? v < 0 : v > 0) : progress > 0.3;
+    final to = forward == _commit ? _turned : _rest;
+
+    // Ease out, starting at the speed the finger left the page with: a cubic
+    // ease-out begins three times faster than its average.
+    final distance = (to - _corner).distance;
+    final speed = v.abs() * (widget.twoPages ? 1 : 2);
+    final natural = 180 + 320 * distance / (_page.width * 2);
+    final matched = speed > 0 ? 3000 * distance / speed : natural;
+    _settle(to,
+        curve: Curves.easeOutCubic,
+        milliseconds: math.max(140, math.min(natural, matched)).round(),
+        arc: false);
   }
 
   /// Turns one page with the full animation (tap or button).
@@ -194,21 +215,30 @@ class PageTurnerState extends State<PageTurner>
     _settle(direction > 0 ? _turned : _rest);
   }
 
-  void _settle(Offset to) {
+  void _settle(Offset to,
+      {Curve curve = Curves.easeInOutSine,
+      int? milliseconds,
+      bool arc = true}) {
     _from = _corner;
     _to = to;
+    _curve = curve;
+    _arc = arc;
     final travel = (to - _from).distance / (_page.width * 2);
-    _anim.duration = Duration(milliseconds: (160 + 420 * travel).round());
+    _anim.duration =
+        Duration(milliseconds: milliseconds ?? (160 + 420 * travel).round());
     _anim.forward(from: 0).whenComplete(_finish);
   }
 
   void _onTick() {
-    final t = Curves.easeInOutSine.transform(_anim.value);
-    // The corner rises off the edge on the way across, like a lifted page.
-    final lift = math.sin(math.pi * t) *
-        _page.height *
-        0.12 *
-        ((_to.dx - _from.dx).abs() / (_page.width * 2));
+    final t = _curve.transform(_anim.value);
+    // On a tap the corner rises off the edge on the way across, like a lifted
+    // page. A released drag carries straight on from where the finger left it.
+    final lift = _arc
+        ? math.sin(math.pi * t) *
+            _page.height *
+            0.12 *
+            ((_to.dx - _from.dx).abs() / (_page.width * 2))
+        : 0.0;
     setState(() {
       _corner = Offset.lerp(_from, _to, t)! +
           Offset(0, _cornerY == 0 ? lift : -lift);
