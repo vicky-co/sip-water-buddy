@@ -11,7 +11,7 @@ import '../reader/reader_screen.dart';
 import 'bookcase.dart';
 import 'dictionary_screen.dart';
 
-/// Home: books standing in a wooden bookcase.
+/// Home: books standing in a walnut bookcase.
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({super.key, required this.store});
 
@@ -345,7 +345,7 @@ class _Shelf extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF3F2712),
+                          color: Color(0xFFEAD7BD),
                         ),
                       ),
                     ),
@@ -412,7 +412,7 @@ class _BookCover extends StatelessWidget {
                     decoration: BoxDecoration(
                       boxShadow: [
                         BoxShadow(
-                          color: Color(0x73000000),
+                          color: Color(0x99000000),
                           blurRadius: 9,
                           offset: Offset(6, -1),
                         ),
