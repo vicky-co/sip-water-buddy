@@ -24,10 +24,9 @@ class PdfSource {
   /// The page fitted inside [width] x [height] pixels, on white.
   Future<ui.Image?> render(int index, double width, double height) async {
     final page = _doc.pages[index];
-    final scale =
-        width / page.width < height / page.height
-            ? width / page.width
-            : height / page.height;
+    final scale = width / page.width < height / page.height
+        ? width / page.width
+        : height / page.height;
     final w = page.width * scale, h = page.height * scale;
     final raw = await page.render(
       width: w.round(),
@@ -55,8 +54,12 @@ class PdfSource {
 
   static ui.Rect _fraction(PdfRect box, PdfPage page) {
     final r = box.toRect(page: page);
-    return ui.Rect.fromLTRB(r.left / page.width, r.top / page.height,
-        r.right / page.width, r.bottom / page.height);
+    return ui.Rect.fromLTRB(
+      r.left / page.width,
+      r.top / page.height,
+      r.right / page.width,
+      r.bottom / page.height,
+    );
   }
 
   Future<void> dispose() => _doc.dispose();

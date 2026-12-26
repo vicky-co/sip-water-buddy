@@ -24,6 +24,7 @@ class ShelfScreen extends StatefulWidget {
 class _ShelfScreenState extends State<ShelfScreen> {
   bool _importing = false;
   Wood? _wood;
+  int _columns = 3, _rows = 3; // as last laid out
   LibraryStore get store => widget.store;
 
   @override
@@ -171,29 +172,102 @@ class _ShelfScreenState extends State<ShelfScreen> {
   void _menu(Object choice) {
     if (choice is ShelfSort) {
       store.sort = choice;
+    } else if (choice == 'layout') {
+      _chooseLayout();
     } else {
       showLicensePage(context: context, applicationName: 'Pagely');
     }
   }
 
+  /// Books across and shelves down, changed while the case is in view.
+  Future<void> _chooseLayout() {
+    return showModalBottomSheet<void>(
+      context: context,
+      barrierColor: Colors.transparent,
+      builder: (context) => SafeArea(
+        child: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) {
+            Widget stepper(
+              String label,
+              int chosen,
+              int shown,
+              int max,
+              void Function(int) set,
+            ) {
+              final value = chosen == 0 ? shown : chosen;
+              return ListTile(
+                title: Text(label),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Fewer: $label',
+                      icon: const Icon(Icons.remove),
+                      onPressed: value > 2 ? () => set(value - 1) : null,
+                    ),
+                    SizedBox(
+                      width: 44,
+                      child: Text(
+                        chosen == 0 ? 'Auto' : '$value',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'More: $label',
+                      icon: const Icon(Icons.add),
+                      onPressed: value < max ? () => set(value + 1) : null,
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                stepper(
+                  'Books per row',
+                  store.columns,
+                  _columns,
+                  8,
+                  (v) => store.setShelfLayout(v, store.shelfRows),
+                ),
+                stepper(
+                  'Shelves on screen',
+                  store.shelfRows,
+                  _rows,
+                  6,
+                  (v) => store.setShelfLayout(store.columns, v),
+                ),
+                TextButton(
+                  onPressed: () => store.setShelfLayout(0, 0),
+                  child: const Text('Automatic'),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 72,
-        titleSpacing: 24,
-        scrolledUnderElevation: 0,
-        title: const Text(
-          'Library',
-          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w300),
-        ),
+      appBar: TopBoard(
+        wood: _wood,
+        title: 'Library',
         actions: [
           if (_importing)
             const Padding(
               padding: EdgeInsets.all(14),
               child: SizedBox.square(
                 dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 1.5),
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.5,
+                  color: lettering,
+                ),
               ),
             )
           else
@@ -231,12 +305,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 ),
               const PopupMenuDivider(),
               const PopupMenuItem<Object>(
+                value: 'layout',
+                child: Text('Shelf size'),
+              ),
+              const PopupMenuItem<Object>(
                 value: 'licences',
                 child: Text('Licences'),
               ),
             ],
           ),
-          const SizedBox(width: 8),
         ],
       ),
       body: ListenableBuilder(listenable: store, builder: (_, _) => _shelves()),
@@ -247,20 +324,25 @@ class _ShelfScreenState extends State<ShelfScreen> {
     final books = store.books;
     return LayoutBuilder(
       builder: (context, box) {
-        final columns = ((box.maxWidth - 2 * bookcaseSide) / 118).floor().clamp(
-          2,
-          8,
-        );
+        final columns = _columns = store.columns > 0
+            ? store.columns
+            : ((box.maxWidth - 2 * bookcaseSide) / 118).floor().clamp(2, 8);
+        final onScreen = _rows = store.shelfRows > 0
+            ? store.shelfRows
+            : (box.maxHeight / bookcaseRowHeight).round().clamp(2, 6);
+        final rowHeight = store.shelfRows > 0
+            ? box.maxHeight / onScreen
+            : bookcaseRowHeight;
         // The case reaches the bottom of the screen however few the books.
         final rows = math.max(
           (books.length / columns).ceil(),
-          (box.maxHeight / bookcaseRowHeight).ceil(),
+          (box.maxHeight / rowHeight).ceil(),
         );
         return Stack(
           children: [
             ListView.builder(
               padding: EdgeInsets.zero,
-              itemExtent: bookcaseRowHeight,
+              itemExtent: rowHeight,
               itemCount: rows,
               itemBuilder: (context, row) => _Shelf(
                 row: row,
@@ -327,7 +409,7 @@ class _Shelf extends StatelessWidget {
     Widget across(Widget Function(_BookCover) part) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: bookcaseSide + 2),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final child in children)
             Expanded(child: child == null ? const SizedBox() : part(child)),
@@ -339,7 +421,18 @@ class _Shelf extends StatelessWidget {
         painter: CompartmentPainter(row, wood),
         child: Column(
           children: [
-            Expanded(child: across((book) => book)),
+            // Books grow or shrink to fill their place on the shelf.
+            Expanded(
+              child: across(
+                (book) => Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
+                  child: FittedBox(
+                    alignment: Alignment.bottomCenter,
+                    child: book,
+                  ),
+                ),
+              ),
+            ),
             // Books stand a little way back from the edge.
             const SizedBox(height: 5),
             SizedBox(

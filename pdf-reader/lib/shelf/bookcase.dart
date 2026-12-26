@@ -155,3 +155,115 @@ class CompartmentPainter extends CustomPainter {
   bool shouldRepaint(CompartmentPainter old) =>
       old.row != row || old.wood != wood;
 }
+
+const lettering = Color(0xFFEAD7BD);
+
+/// The top board of the case, carrying the title and the buttons.
+class TopBoard extends StatelessWidget implements PreferredSizeWidget {
+  const TopBoard({
+    super.key,
+    required this.wood,
+    required this.title,
+    required this.actions,
+  });
+
+  static const _height = 84.0;
+
+  final Wood? wood;
+  final String title;
+  final List<Widget> actions;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(_height);
+
+  @override
+  Widget build(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light, // the status bar sits on dark wood
+      child: CustomPaint(
+        painter: _TopPainter(wood),
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: _height,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 8, 10),
+              child: IconTheme.merge(
+                data: const IconThemeData(
+                  color: lettering,
+                  shadows: [
+                    Shadow(
+                      color: Colors.black,
+                      blurRadius: 2,
+                      offset: Offset(0, 1.5),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontFamily: 'serif',
+                            fontSize: 30,
+                            color: lettering,
+                            shadows: [
+                              Shadow(
+                                color: Colors.black,
+                                blurRadius: 3,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      ...actions,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopPainter extends CustomPainter {
+  const _TopPainter(this.wood);
+
+  final Wood? wood;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    _wood(
+      canvas,
+      Offset.zero & size,
+      wood?.board,
+      origin: const Offset(61, 12),
+    );
+    _shade(canvas, Offset.zero & size, Alignment.topCenter, 0.35);
+    // A moulding along the bottom.
+    _wood(
+      canvas,
+      Rect.fromLTWH(0, h - 12, w, 12),
+      wood?.board,
+      origin: Offset(-190, h - 40),
+    );
+    for (final (top, height, color) in [
+      (h - 13, 2.0, const Color(0x99000000)),
+      (h - 11, 1.5, const Color(0x66F2CFA6)),
+      (h - 2, 2.0, const Color(0x99000000)),
+    ]) {
+      canvas.drawRect(Rect.fromLTWH(0, top, w, height), Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TopPainter old) => old.wood != wood;
+}

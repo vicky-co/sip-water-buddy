@@ -31,6 +31,16 @@ class LibraryStore extends ChangeNotifier {
   }
 
   bool _focusMode = false, _paperMode = false;
+  int _columns = 0, _shelfRows = 0; // zero: chosen to suit the screen
+
+  /// Books across a shelf and shelves down the screen.
+  int get columns => _columns;
+  int get shelfRows => _shelfRows;
+  Future<void> setShelfLayout(int columns, int rows) {
+    _columns = columns;
+    _shelfRows = rows;
+    return _saveSettings();
+  }
 
   /// Nothing but the page: screen kept on, notifications quietened.
   bool get focusMode => _focusMode;
@@ -69,6 +79,8 @@ class LibraryStore extends ChangeNotifier {
         'onlineMeanings': _onlineMeanings,
         'focusMode': _focusMode,
         'paperMode': _paperMode,
+        'columns': _columns,
+        'shelfRows': _shelfRows,
         'aiProvider': _provider.name,
         'aiModels': _models,
       }),
@@ -106,6 +118,8 @@ class LibraryStore extends ChangeNotifier {
         _onlineMeanings = j['onlineMeanings'] != false;
         _focusMode = j['focusMode'] == true;
         _paperMode = j['paperMode'] == true;
+        _columns = j['columns'] as int? ?? 0;
+        _shelfRows = j['shelfRows'] as int? ?? 0;
         _provider = AiProvider.values.firstWhere(
           (v) => v.name == j['aiProvider'],
           orElse: () => AiProvider.claude,

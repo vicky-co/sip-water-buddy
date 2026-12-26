@@ -12,9 +12,11 @@ void main() {
     expect((store.focusMode, store.paperMode), (false, false));
     await store.setFocusMode(true);
     await store.setPaperMode(true);
+    await store.setShelfLayout(4, 5);
     final again = LibraryStore(dir);
     await again.load();
     expect((again.focusMode, again.paperMode), (true, true));
+    expect((again.columns, again.shelfRows), (4, 5));
   });
 
   late Directory dir;
