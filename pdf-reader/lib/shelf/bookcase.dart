@@ -8,12 +8,12 @@ const bookcaseSide = 14.0; // width of each upright
 const shelfFront = 30.0; // height of a shelf's front edge
 const _shelfDepth = 14.0; // how much of a shelf's top can be seen
 
-/// A board of light oak: a base tone with grain running along it.
+/// A board of walnut: a base tone with grain running along it.
 void _wood(
   Canvas canvas,
   Rect area,
   int seed, {
-  Color tone = const Color(0xFFC99F72),
+  Color tone = const Color(0xFF5C3A26),
   bool upright = false,
 }) {
   canvas.save();
@@ -44,9 +44,9 @@ void _wood(
         ..strokeWidth = 0.5 + random.nextDouble() * 1.3
         ..color =
             (random.nextInt(4) == 0
-                    ? const Color(0xFFF3D9B5)
-                    : const Color(0xFF6E4524))
-                .withValues(alpha: 0.08 + random.nextDouble() * 0.14),
+                    ? const Color(0xFFB98A62)
+                    : const Color(0xFF1C0D05))
+                .withValues(alpha: 0.10 + random.nextDouble() * 0.20),
     );
   }
   canvas.restore();
@@ -81,7 +81,7 @@ class CompartmentPainter extends CustomPainter {
 
     // The back of the case, in shadow under the shelf above.
     final panel = Rect.fromLTRB(0, 0, w, front);
-    _wood(canvas, panel, row * 4, tone: const Color(0xFFA87C54));
+    _wood(canvas, panel, row * 4, tone: const Color(0xFF432A1C));
     _shade(canvas, Rect.fromLTWH(0, 0, w, 46), Alignment.topCenter, 0.38);
     _shade(
       canvas,
@@ -106,7 +106,7 @@ class CompartmentPainter extends CustomPainter {
     canvas.save();
     canvas.clipPath(top);
     final surface = Rect.fromLTRB(0, back, w, front);
-    _wood(canvas, surface, row * 4 + 1, tone: const Color(0xFFD9B488));
+    _wood(canvas, surface, row * 4 + 1, tone: const Color(0xFF75492F));
     _shade(canvas, surface, Alignment.topCenter, 0.28);
     canvas.restore();
 
@@ -116,7 +116,7 @@ class CompartmentPainter extends CustomPainter {
     _shade(canvas, edge, Alignment.bottomCenter, 0.2);
     canvas.drawRect(
       Rect.fromLTWH(0, front, w, 1.5),
-      Paint()..color = const Color(0x99FFF0D8),
+      Paint()..color = const Color(0x4DF2CFA6),
     );
     canvas.drawRect(
       Rect.fromLTWH(0, h - 1.5, w, 1.5),
@@ -134,7 +134,7 @@ class CompartmentPainter extends CustomPainter {
       );
       canvas.drawRect(
         Rect.fromLTWH(x == 0 ? bookcaseSide - 1 : x, 0, 1, h),
-        Paint()..color = const Color(0x66FFF0D8),
+        Paint()..color = const Color(0x33F2CFA6),
       );
     }
   }
