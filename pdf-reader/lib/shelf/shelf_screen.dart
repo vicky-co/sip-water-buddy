@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -6,9 +8,10 @@ import '../library/library_store.dart';
 import '../library/pdf_source.dart';
 import '../notes/notes_screen.dart';
 import '../reader/reader_screen.dart';
+import 'bookcase.dart';
 import 'dictionary_screen.dart';
 
-/// Home: books standing on quiet ledges.
+/// Home: books standing in a wooden bookcase.
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({super.key, required this.store});
 
@@ -39,8 +42,10 @@ class _ShelfScreenState extends State<ShelfScreen> {
       Book? book;
       try {
         book = await store.add(path, name: file.name);
-        book.pageCount =
-            await makeCover(store.pdfOf(book), store.coverOf(book));
+        book.pageCount = await makeCover(
+          store.pdfOf(book),
+          store.coverOf(book),
+        );
         await store.save();
       } catch (_) {
         if (book != null) await store.remove(book);
@@ -50,18 +55,20 @@ class _ShelfScreenState extends State<ShelfScreen> {
     if (!mounted) return;
     setState(() => _importing = false);
     if (failed.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Could not add: ${failed.join(', ')}'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not add: ${failed.join(', ')}')),
+      );
     }
   }
 
   Future<void> _open(Book book, {int? page}) async {
     if (page != null) book.page = page;
     book.opened = DateTime.now();
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ReaderScreen(store: store, book: book),
-    ));
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ReaderScreen(store: store, book: book),
+      ),
+    );
     await store.save();
   }
 
@@ -69,27 +76,35 @@ class _ShelfScreenState extends State<ShelfScreen> {
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(book.title, maxLines: 2)),
-          for (final (id, icon, label) in [
-            ('notes', Icons.format_quote, 'Highlights, bookmarks, words'),
-            ('rename', Icons.edit_outlined, 'Rename'),
-            ('delete', Icons.delete_outline, 'Remove from shelf'),
-          ])
-            ListTile(
-              leading: Icon(icon),
-              title: Text(label),
-              onTap: () => Navigator.pop(context, id),
-            ),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(title: Text(book.title, maxLines: 2)),
+            for (final (id, icon, label) in [
+              ('notes', Icons.format_quote, 'Highlights, bookmarks, words'),
+              ('rename', Icons.edit_outlined, 'Rename'),
+              ('delete', Icons.delete_outline, 'Remove from shelf'),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () => Navigator.pop(context, id),
+              ),
+          ],
+        ),
       ),
     );
     if (!mounted || action == null) return;
     if (action == 'notes') {
-      final page = await Navigator.of(context).push<int>(MaterialPageRoute(
-        builder: (_) => BookNotesScreen(
-            notes: store.notes, bookId: book.id, title: book.title),
-      ));
+      final page = await Navigator.of(context).push<int>(
+        MaterialPageRoute(
+          builder: (_) => BookNotesScreen(
+            notes: store.notes,
+            bookId: book.id,
+            title: book.title,
+          ),
+        ),
+      );
       if (page != null && mounted) await _open(book, page: page);
     } else if (action == 'rename') {
       var text = book.title;
@@ -104,11 +119,13 @@ class _ShelfScreenState extends State<ShelfScreen> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
             TextButton(
-                onPressed: () => Navigator.pop(context, text.trim()),
-                child: const Text('Save')),
+              onPressed: () => Navigator.pop(context, text.trim()),
+              child: const Text('Save'),
+            ),
           ],
         ),
       );
@@ -123,15 +140,18 @@ class _ShelfScreenState extends State<ShelfScreen> {
         builder: (context) => AlertDialog(
           title: const Text('Remove this book?'),
           content: const Text(
-              'The copy inside the app is deleted, with its highlights and '
-              'bookmarks. Your original file and saved words stay.'),
+            'The copy inside the app is deleted, with its highlights and '
+            'bookmarks. Your original file and saved words stay.',
+          ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
             TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Remove')),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Remove'),
+            ),
           ],
         ),
       );
@@ -154,15 +174,18 @@ class _ShelfScreenState extends State<ShelfScreen> {
         toolbarHeight: 72,
         titleSpacing: 24,
         scrolledUnderElevation: 0,
-        title: const Text('Library',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w300)),
+        title: const Text(
+          'Library',
+          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w300),
+        ),
         actions: [
           if (_importing)
             const Padding(
               padding: EdgeInsets.all(14),
               child: SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 1.5)),
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 1.5),
+              ),
             )
           else
             IconButton(
@@ -173,12 +196,14 @@ class _ShelfScreenState extends State<ShelfScreen> {
           IconButton(
             tooltip: 'My dictionary',
             icon: const Icon(Icons.menu_book_outlined),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => DictionaryScreen(
-                store: store,
-                onOpen: (book, page) => _open(book, page: page),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => DictionaryScreen(
+                  store: store,
+                  onOpen: (book, page) => _open(book, page: page),
+                ),
               ),
-            )),
+            ),
           ),
           PopupMenuButton<Object>(
             icon: const Icon(Icons.more_horiz),
@@ -191,12 +216,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 (ShelfSort.added, 'Date added'),
               ])
                 CheckedPopupMenuItem<Object>(
-                    value: sort,
-                    checked: store.sort == sort,
-                    child: Text(label)),
+                  value: sort,
+                  checked: store.sort == sort,
+                  child: Text(label),
+                ),
               const PopupMenuDivider(),
               const PopupMenuItem<Object>(
-                  value: 'licences', child: Text('Licences')),
+                value: 'licences',
+                child: Text('Licences'),
+              ),
             ],
           ),
           const SizedBox(width: 8),
@@ -208,91 +236,127 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
   Widget _shelves() {
     final books = store.books;
-    if (books.isEmpty) {
-      return Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('No books yet',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w300)),
-          const SizedBox(height: 16),
-          OutlinedButton(
-              onPressed: _importing ? null : _import,
-              child: const Text('Add PDF')),
-        ]),
-      );
-    }
-    return LayoutBuilder(builder: (context, box) {
-      final columns = (box.maxWidth / 128).floor().clamp(2, 8);
-      return ListView.builder(
-        padding: const EdgeInsets.only(bottom: 24),
-        itemExtent: 204,
-        itemCount: (books.length / columns).ceil(),
-        itemBuilder: (context, row) => _Shelf(children: [
-          for (var i = row * columns; i < (row + 1) * columns; i++)
-            i < books.length
-                ? _BookCover(
-                    book: books[i],
-                    store: store,
-                    onTap: () => _open(books[i]),
-                    onLongPress: () => _actions(books[i]),
-                  )
-                : null,
-        ]),
-      );
-    });
+    return LayoutBuilder(
+      builder: (context, box) {
+        final columns = ((box.maxWidth - 2 * bookcaseSide) / 118).floor().clamp(
+          2,
+          8,
+        );
+        // The case reaches the bottom of the screen however few the books.
+        final rows = math.max(
+          (books.length / columns).ceil(),
+          (box.maxHeight / bookcaseRowHeight).ceil(),
+        );
+        return Stack(
+          children: [
+            ListView.builder(
+              padding: EdgeInsets.zero,
+              itemExtent: bookcaseRowHeight,
+              itemCount: rows,
+              itemBuilder: (context, row) => _Shelf(
+                row: row,
+                children: [
+                  for (var i = row * columns; i < (row + 1) * columns; i++)
+                    i < books.length
+                        ? _BookCover(
+                            book: books[i],
+                            store: store,
+                            onTap: () => _open(books[i]),
+                            onLongPress: () => _actions(books[i]),
+                          )
+                        : null,
+                ],
+              ),
+            ),
+            if (books.isEmpty)
+              Center(
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 32,
+                      vertical: 20,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'No books yet',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w300,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: _importing ? null : _import,
+                          child: const Text('Add PDF'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 }
 
-/// A row of books on a hairline ledge, their names beneath it.
+/// A compartment of books, each named on the shelf's front edge.
 class _Shelf extends StatelessWidget {
-  const _Shelf({required this.children});
+  const _Shelf({required this.row, required this.children});
 
+  final int row;
   final List<_BookCover?> children;
 
   @override
   Widget build(BuildContext context) {
-    Widget row(Widget? Function(_BookCover) part) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final child in children)
-                Expanded(
-                    child: child == null
-                        ? const SizedBox()
-                        : part(child) ?? const SizedBox()),
-            ],
-          ),
-        );
-    return Column(children: [
-      Expanded(child: row((book) => book)),
-      // The ledge: a line and the faint shadow under it.
-      Container(
-        height: 8,
-        margin: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: Color(0x26000000))),
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x0F000000), Color(0x00000000)],
-          ),
+    Widget across(Widget Function(_BookCover) part) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: bookcaseSide + 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final child in children)
+            Expanded(child: child == null ? const SizedBox() : part(child)),
+        ],
+      ),
+    );
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: CompartmentPainter(row),
+        child: Column(
+          children: [
+            Expanded(child: across((book) => book)),
+            // Books stand a little way back from the edge.
+            const SizedBox(height: 5),
+            SizedBox(
+              height: shelfFront,
+              child: Center(
+                child: across(
+                  (cover) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        cover.book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF3F2712),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
-      SizedBox(
-        height: 36,
-        child: row((cover) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: ExcludeSemantics(
-                child: Text(cover.book.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall!.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ),
-            )),
-      ),
-    ]);
+    );
   }
 }
 
@@ -308,6 +372,8 @@ class _BookCover extends StatelessWidget {
   final LibraryStore store;
   final VoidCallback onTap, onLongPress;
 
+  static const _width = 94.0, _height = 136.0, _thick = 6.0;
+
   @override
   Widget build(BuildContext context) {
     final cover = store.coverOf(book);
@@ -315,11 +381,13 @@ class _BookCover extends StatelessWidget {
       color: const Color(0xFFEFEAE2),
       padding: const EdgeInsets.all(10),
       alignment: Alignment.center,
-      child: Text(book.title,
-          maxLines: 5,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Color(0xFF4A423A), fontSize: 12)),
+      child: Text(
+        book.title,
+        maxLines: 5,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: Color(0xFF4A423A), fontSize: 12),
+      ),
     );
     return Semantics(
       button: true,
@@ -329,43 +397,120 @@ class _BookCover extends StatelessWidget {
         onLongPress: onLongPress,
         child: Align(
           alignment: Alignment.bottomCenter,
-          child: Container(
-            width: 96,
-            height: 138,
-            clipBehavior: Clip.antiAlias,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.all(Radius.circular(3)),
-              boxShadow: [
-                BoxShadow(
-                    // Thrown sideways, so that the book sits on the ledge.
-                    color: Color(0x29000000),
-                    blurRadius: 8,
-                    spreadRadius: -2,
-                    offset: Offset(4, -1)),
-              ],
-            ),
-            child: Stack(fit: StackFit.expand, children: [
-              cover.existsSync()
-                  ? Image.file(cover,
-                      fit: BoxFit.cover, errorBuilder: (_, _, _) => plain)
-                  : plain,
-              if (book.progress > 0)
-                Positioned(
-                  left: 0,
+          child: SizedBox(
+            width: _width + _thick,
+            height: _height + _thick,
+            child: Stack(
+              children: [
+                // The shadow where it meets the shelf and leans on the back.
+                const Positioned(
+                  left: 2,
                   right: 0,
+                  top: _thick,
                   bottom: 0,
-                  child: LinearProgressIndicator(
-                    value: book.progress,
-                    minHeight: 2,
-                    color: const Color(0xFF8A6F55),
-                    backgroundColor: const Color(0x14000000),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(0x73000000),
+                          blurRadius: 9,
+                          offset: Offset(6, -1),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-            ]),
+                // The pages, seen past the front cover, and the back cover.
+                Positioned.fill(
+                  child: CustomPaint(painter: const _PagesPainter()),
+                ),
+                Positioned(
+                  left: 0,
+                  bottom: 0,
+                  width: _width,
+                  height: _height,
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(2),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        cover.existsSync()
+                            ? Image.file(
+                                cover,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => plain,
+                              )
+                            : plain,
+                        // The hinge by the spine.
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              stops: [0, 0.035, 0.06, 0.085, 0.14, 1],
+                              colors: [
+                                Color(0x66000000),
+                                Color(0x40FFFFFF),
+                                Color(0x26FFFFFF),
+                                Color(0x40000000),
+                                Color(0x00000000),
+                                Color(0x1A000000),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (book.progress > 0)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: LinearProgressIndicator(
+                              value: book.progress,
+                              minHeight: 3,
+                              color: const Color(0xFFB5432F),
+                              backgroundColor: const Color(0x40000000),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// The thickness of a book: its page edges above and to the right.
+class _PagesPainter extends CustomPainter {
+  const _PagesPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const t = _BookCover._thick;
+    const w = _BookCover._width;
+    final h = size.height;
+    final pages = Path()
+      ..moveTo(0, t)
+      ..lineTo(t, 1)
+      ..lineTo(w + t - 1, 1)
+      ..lineTo(w + t - 1, h - t)
+      ..lineTo(w, h)
+      ..lineTo(w, t)
+      ..close();
+    canvas.drawPath(pages, Paint()..color = const Color(0xFFF3ECDD));
+    final line = Paint()
+      ..color = const Color(0x33806A4A)
+      ..strokeWidth = 0.6;
+    for (var d = 1.5; d < t; d += 1.5) {
+      canvas.drawLine(Offset(d, t - d), Offset(w + d, t - d), line);
+      canvas.drawLine(Offset(w + d, t - d), Offset(w + d, h - d), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PagesPainter old) => false;
 }
