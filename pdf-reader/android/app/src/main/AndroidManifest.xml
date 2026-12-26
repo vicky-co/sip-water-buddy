@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- To speak a question. Recognised on the phone only. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- For focus mode to turn Do Not Disturb on, if the reader allows it. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

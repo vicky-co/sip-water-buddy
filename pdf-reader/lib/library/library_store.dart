@@ -30,6 +30,22 @@ class LibraryStore extends ChangeNotifier {
     return _saveSettings();
   }
 
+  bool _focusMode = false, _paperMode = false;
+
+  /// Nothing but the page: screen kept on, notifications quietened.
+  bool get focusMode => _focusMode;
+  Future<void> setFocusMode(bool value) {
+    _focusMode = value;
+    return _saveSettings();
+  }
+
+  /// Pages drawn as on an e-reader.
+  bool get paperMode => _paperMode;
+  Future<void> setPaperMode(bool value) {
+    _paperMode = value;
+    return _saveSettings();
+  }
+
   AiProvider _provider = AiProvider.claude;
   final Map<String, String> _models = {}; // chosen model per provider
 
@@ -48,12 +64,15 @@ class LibraryStore extends ChangeNotifier {
 
   Future<void> _saveSettings() {
     notifyListeners();
-    return _settings.writeAsString(jsonEncode(
-        {
-      'onlineMeanings': _onlineMeanings,
-      'aiProvider': _provider.name,
-      'aiModels': _models,
-    }));
+    return _settings.writeAsString(
+      jsonEncode({
+        'onlineMeanings': _onlineMeanings,
+        'focusMode': _focusMode,
+        'paperMode': _paperMode,
+        'aiProvider': _provider.name,
+        'aiModels': _models,
+      }),
+    );
   }
 
   File get _index => File(p.join(root.path, 'library.json'));
@@ -70,11 +89,12 @@ class LibraryStore extends ChangeNotifier {
     int byTitle(Book a, Book b) =>
         a.title.toLowerCase().compareTo(b.title.toLowerCase());
     return [..._books]..sort(switch (_sort) {
-        ShelfSort.title => byTitle,
-        ShelfSort.added => (a, b) => b.added.compareTo(a.added),
-        ShelfSort.recent => (a, b) =>
-            (b.opened ?? b.added).compareTo(a.opened ?? a.added),
-      });
+      ShelfSort.title => byTitle,
+      ShelfSort.added => (a, b) => b.added.compareTo(a.added),
+      ShelfSort.recent => (a, b) => (b.opened ?? b.added).compareTo(
+        a.opened ?? a.added,
+      ),
+    });
   }
 
   Future<void> load() async {
@@ -84,9 +104,12 @@ class LibraryStore extends ChangeNotifier {
       try {
         final j = jsonDecode(await _settings.readAsString()) as Map;
         _onlineMeanings = j['onlineMeanings'] != false;
+        _focusMode = j['focusMode'] == true;
+        _paperMode = j['paperMode'] == true;
         _provider = AiProvider.values.firstWhere(
-            (v) => v.name == j['aiProvider'],
-            orElse: () => AiProvider.claude);
+          (v) => v.name == j['aiProvider'],
+          orElse: () => AiProvider.claude,
+        );
         _models.addAll({
           if (j['aiModel'] is String) 'claude': j['aiModel'] as String,
           ...?(j['aiModels'] as Map?)?.cast<String, String>(),
@@ -125,7 +148,11 @@ class LibraryStore extends ChangeNotifier {
 
   Future<void> remove(Book book) async {
     _books.remove(book);
-    for (final f in [pdfOf(book), coverOf(book), ...BookFiles(root, book.id).all]) {
+    for (final f in [
+      pdfOf(book),
+      coverOf(book),
+      ...BookFiles(root, book.id).all,
+    ]) {
       if (await f.exists()) await f.delete();
     }
     await notes.forgetBook(book.id);

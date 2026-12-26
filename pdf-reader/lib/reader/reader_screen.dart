@@ -16,12 +16,14 @@ import '../notes/notes_screen.dart';
 import '../notes/notes_store.dart';
 import '../text/page_text.dart';
 import 'page_turner.dart';
+import 'reading_modes.dart';
 import 'selection_layer.dart';
 
 final _dictionary = Dictionary();
 
 class _Selection {
-  _Selection(this.page, this.text, this.start, this.end) : anchor = (start, end);
+  _Selection(this.page, this.text, this.start, this.end)
+    : anchor = (start, end);
   final int page;
   final PageText text;
   int start, end;
@@ -72,8 +74,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _reading?.cancel();
     final shown = [
       book.page,
-      if (two && book.page > 0 && book.page + 1 < book.pageCount)
-        book.page + 1,
+      if (two && book.page > 0 && book.page + 1 < book.pageCount) book.page + 1,
     ];
     _reading = Timer(const Duration(seconds: 2), () {
       final before = book.read.length;
@@ -96,9 +97,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _closeAi() => setState(() {
-        _asking = false;
-        _quote = null;
-      });
+    _asking = false;
+    _quote = null;
+  });
 
   Widget _aiWindow() {
     final pdf = _pdf!;
@@ -121,17 +122,55 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Book get book => widget.book;
 
+  static const _focus = FocusMode();
+
+  Future<void> _setFocus(bool on) async {
+    setState(() {
+      widget.store.setFocusMode(on);
+      if (on) {
+        _chrome = false;
+        _asking = false;
+      }
+    });
+    final quiet = await _focus.set(on);
+    if (!mounted || !on) return;
+    if (quiet) return _say('Focus mode. Tap the middle to leave.');
+    final allow = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Silence notifications too?'),
+        content: const Text(
+          'Focus mode can turn on Do Not Disturb while you read, and off '
+          'again when you leave. Allow Pagely on the next screen.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Open settings'),
+          ),
+        ],
+      ),
+    );
+    if (allow == true) await _focus.askAccess();
+  }
+
   @override
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (widget.store.focusMode) _focus.set(true);
     _open();
   }
 
   Future<void> _open() async {
     try {
-      final program =
-          await ui.FragmentProgram.fromAsset('shaders/page_curl.frag');
+      final program = await ui.FragmentProgram.fromAsset(
+        'shaders/page_curl.frag',
+      );
       final pdf = await PdfSource.open(widget.store.pdfOf(book));
       if (!mounted) return await pdf.dispose();
       setState(() {
@@ -148,6 +187,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   @override
   void dispose() {
     _reading?.cancel();
+    if (widget.store.focusMode) _focus.set(false);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     for (final image in _pages.values) {
       image.dispose();
@@ -165,7 +205,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _fillCache(bool two) {
     final keep = <int>[
       // Nearest first, so the visible page appears soonest.
-      for (var d = 0; d <= (two ? 4 : 2); d++) ...{book.page + d, book.page - d}
+      for (var d = 0; d <= (two ? 4 : 2); d++) ...{
+        book.page + d,
+        book.page - d,
+      },
     ].where((i) => i >= 0 && i < book.pageCount).toList();
     final drop = _pages.keys.where((i) => !keep.contains(i)).toList();
     for (final i in drop) {
@@ -180,10 +223,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Future<void> _load(int index) async {
     if (!_loading.add(index)) return;
     final target = _target;
-    final image =
-        await _pdf!.render(index, target.width, target.height).catchError(
-              (Object _) => null,
-            );
+    final image = await _pdf!
+        .render(index, target.width, target.height)
+        .catchError((Object _) => null);
     _loading.remove(index);
     if (image == null) return;
     if (!mounted || target != _target) return image.dispose();
@@ -198,8 +240,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   double get _sheetAspect => _pdf!.aspectOf(book.pageCount > 1 ? 1 : 0);
 
   /// Where the page's own content lies on its leaf.
-  Rect _contentOf(int index) =>
-      fitInSheet(_pdf!.aspectOf(index), _sheetAspect);
+  Rect _contentOf(int index) => fitInSheet(_pdf!.aspectOf(index), _sheetAspect);
 
   /// The page image with its highlights, so that they curl with the paper,
   /// on white margins if its shape differs from the rest of the book.
@@ -208,8 +249,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (base == null) return null;
     final existing = _marked[index];
     if (existing != null) return existing;
-    final marks =
-        notes.highlights(book.id).where((h) => h.page == index).toList();
+    final marks = notes
+        .highlights(book.id)
+        .where((h) => h.page == index)
+        .toList();
     final content = _contentOf(index);
     final odd = content.width < 0.99 || content.height < 0.99;
     if (marks.isEmpty && !odd) return base;
@@ -228,10 +271,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ..blendMode = BlendMode.multiply;
       for (final r in h.rects) {
         canvas.drawRect(
-            Rect.fromLTRB(r.left * base.width, r.top * base.height,
-                    r.right * base.width, r.bottom * base.height)
-                .shift(at),
-            paint);
+          Rect.fromLTRB(
+            r.left * base.width,
+            r.top * base.height,
+            r.right * base.width,
+            r.bottom * base.height,
+          ).shift(at),
+          paint,
+        );
       }
     }
     final picture = recorder.endRecording();
@@ -243,8 +290,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _repaintPage(int index) =>
       setState(() => _marked.remove(index)?.dispose());
 
-  Future<PageText?> _textOf(int page) => _texts[page] ??=
-      _pdf!.text(page).then<PageText?>((t) => t).catchError((Object _) => null);
+  Future<PageText?> _textOf(int page) => _texts[page] ??= _pdf!
+      .text(page)
+      .then<PageText?>((t) => t)
+      .catchError((Object _) => null);
 
   /// The page under [position] and the point on it as fractions.
   (int, Offset, Rect)? _hit(Offset position) {
@@ -260,8 +309,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Offset _onPage(int page, Rect leaf, Offset position) {
     final c = _contentOf(page);
     final p = position - leaf.topLeft;
-    return Offset((p.dx / leaf.width - c.left) / c.width,
-        (p.dy / leaf.height - c.top) / c.height);
+    return Offset(
+      (p.dx / leaf.width - c.left) / c.width,
+      (p.dy / leaf.height - c.top) / c.height,
+    );
   }
 
   Future<void> _longPress(Offset position) async {
@@ -312,7 +363,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final i = _charNear(_zoom.toScene(screen));
     if (s == null || i == null) return;
     final (from, to) = s.text.wordAt(i);
-    final newStart = start ? math.min(from, s.text.wordAt(s.end - 1).$1) : s.start;
+    final newStart = start
+        ? math.min(from, s.text.wordAt(s.end - 1).$1)
+        : s.start;
     final newEnd = start ? s.end : math.max(to, s.text.wordAt(s.start).$2);
     if (newStart == s.start && newEnd == s.end) return;
     setState(() {
@@ -423,19 +476,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
     final word = Dictionary.normalize(selected);
     if (word.isEmpty) return;
-    await notes.saveWord(SavedWord(
-      word: word,
-      meanings: [
-        for (final e in entries)
-          for (final d in e.definitions.take(3))
-            '${e.word == word ? '' : '${e.word}, '}${d.part}: ${d.text}',
-        if (entries.any((e) => e.online)) 'From Wiktionary, CC BY-SA',
-      ],
-      bookId: book.id,
-      bookTitle: book.title,
-      page: s.page,
-      context: context,
-    ));
+    await notes.saveWord(
+      SavedWord(
+        word: word,
+        meanings: [
+          for (final e in entries)
+            for (final d in e.definitions.take(3))
+              '${e.word == word ? '' : '${e.word}, '}${d.part}: ${d.text}',
+          if (entries.any((e) => e.online)) 'From Wiktionary, CC BY-SA',
+        ],
+        bookId: book.id,
+        bookTitle: book.title,
+        page: s.page,
+        context: context,
+      ),
+    );
     if (!mounted) return;
     setState(() {});
     _say('"$word" saved to your dictionary.');
@@ -444,16 +499,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _say(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-          content: Text(message), duration: const Duration(seconds: 2)));
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+      );
   }
 
   Future<void> _showNotes() async {
     _clearSelection();
-    final page = await Navigator.of(context).push<int>(MaterialPageRoute(
-      builder: (_) => BookNotesScreen(
-          notes: notes, bookId: book.id, title: book.title),
-    ));
+    final page = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) =>
+            BookNotesScreen(notes: notes, bookId: book.id, title: book.title),
+      ),
+    );
     if (!mounted) return;
     for (final image in _marked.values) {
       image.dispose();
@@ -468,16 +526,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (page == null) return const SizedBox.shrink();
     final c = _contentOf(s.page);
     Offset onScreen(double x, double y) => MatrixUtils.transformPoint(
-        _zoom.value,
-        page.topLeft +
-            Offset((c.left + x * c.width) * page.width,
-                (c.top + y * c.height) * page.height));
+      _zoom.value,
+      page.topLeft +
+          Offset(
+            (c.left + x * c.width) * page.width,
+            (c.top + y * c.height) * page.height,
+          ),
+    );
     final selected = s.text.textFor(s.start, s.end);
     return SelectionLayer(
       rects: [
         for (final r in s.text.rectsFor(s.start, s.end))
-          Rect.fromPoints(
-              onScreen(r.left, r.top), onScreen(r.right, r.bottom)),
+          Rect.fromPoints(onScreen(r.left, r.top), onScreen(r.right, r.bottom)),
       ],
       text: selected,
       meaning: _meaning,
@@ -513,109 +573,138 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Widget _page() {
     return Scaffold(
-      backgroundColor: const Color(0xFF1E1A17),
+      backgroundColor: widget.store.paperMode
+          ? paperColor
+          : const Color(0xFF1E1A17),
       // The keyboard moves the AI window, not the pages.
       resizeToAvoidBottomInset: false,
       body: _error != null
           ? Center(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('This PDF could not be opened.',
-                    style: TextStyle(color: Colors.white)),
-                const SizedBox(height: 12),
-                FilledButton(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'This PDF could not be opened.',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('Back')),
-              ]),
+                    child: const Text('Back'),
+                  ),
+                ],
+              ),
             )
           : _pdf == null
-              ? const Center(child: CircularProgressIndicator())
-              : _reader(),
+          ? const Center(child: CircularProgressIndicator())
+          : _reader(),
     );
   }
 
   Widget _reader() {
-    return LayoutBuilder(builder: (context, box) {
-      final two = box.maxWidth > box.maxHeight;
-      final dpr = MediaQuery.devicePixelRatioOf(context);
-      // Rendered above screen resolution so pinch zoom stays readable.
-      final target = Size(
-        math.min(box.maxWidth / (two ? 2 : 1) * dpr * 1.5, 2200),
-        math.min(box.maxHeight * dpr * 1.5, 3000),
-      );
-      if (target != _target) {
-        _selection = null;
-        _target = target;
-        _loading.clear();
-        for (final i in _pages.keys.toList()) {
-          _load(i);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final two = box.maxWidth > box.maxHeight;
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        // Rendered above screen resolution so pinch zoom stays readable.
+        final target = Size(
+          math.min(box.maxWidth / (two ? 2 : 1) * dpr * 1.5, 2200),
+          math.min(box.maxHeight * dpr * 1.5, 3000),
+        );
+        if (target != _target) {
+          _selection = null;
+          _target = target;
+          _loading.clear();
+          for (final i in _pages.keys.toList()) {
+            _load(i);
+          }
         }
-      }
-      _fillCache(two);
-      _timeReading(two);
+        _fillCache(two);
+        _timeReading(two);
 
-      return Stack(children: [
-        Positioned.fill(
-          child: InteractiveViewer(
-            transformationController: _zoom,
-            maxScale: 4,
-            // One finger turns pages until the reader has pinched in.
-            panEnabled: _zoomed,
-            onInteractionEnd: (_) {
-              final zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01;
-              if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-            },
-            child: PageTurner(
-              key: _turner,
-              pageCount: book.pageCount,
-              pageAspect: _sheetAspect,
-              image: _image,
-              spread: PageTurner.spreadOfPage(book.page, two),
-              onSpreadChanged: (s) => _goTo(PageTurner.firstPageOf(s, two)),
-              shader: _shader!,
-              twoPages: two,
-              rightToLeft: book.rightToLeft,
-              onCenterTap: () => setState(() => _chrome = !_chrome),
-              canTurn: !_zoomed,
-              onTurnStart: _clearSelection,
-              onTapAt: _tapAt,
-              onLongPressAt: _longPress,
-              onLongPressDrag: _longPressDrag,
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: InteractiveViewer(
+                transformationController: _zoom,
+                maxScale: 4,
+                // One finger turns pages until the reader has pinched in.
+                panEnabled: _zoomed,
+                onInteractionEnd: (_) {
+                  final zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01;
+                  if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+                },
+                // Unchanged colours unless the paper page is on. The filter
+                // stays in the tree so that toggling keeps the turner's state.
+                child: ColorFiltered(
+                  colorFilter: widget.store.paperMode
+                      ? paperFilter
+                      : const ColorFilter.mode(
+                          Colors.transparent,
+                          BlendMode.dst,
+                        ),
+                  child: PageTurner(
+                    key: _turner,
+                    pageCount: book.pageCount,
+                    pageAspect: _sheetAspect,
+                    image: _image,
+                    spread: PageTurner.spreadOfPage(book.page, two),
+                    onSpreadChanged: (s) =>
+                        _goTo(PageTurner.firstPageOf(s, two)),
+                    shader: _shader!,
+                    twoPages: two,
+                    rightToLeft: book.rightToLeft,
+                    onCenterTap: () => setState(() => _chrome = !_chrome),
+                    canTurn: !_zoomed,
+                    onTurnStart: _clearSelection,
+                    onTapAt: _tapAt,
+                    onLongPressAt: _longPress,
+                    onLongPressDrag: _longPressDrag,
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
-        // A ribbon hanging over a bookmarked page.
-        if (!_chrome && notes.isBookmarked(book.id, book.page))
-          const Positioned(
-            top: 0,
-            right: 12,
-            child: IgnorePointer(
-              child: Icon(Icons.bookmark, size: 40, color: Color(0xDDD84B3A)),
-            ),
-          ),
-        if (_selection != null)
-          Positioned.fill(
-            child: ListenableBuilder(
-              listenable: _zoom,
-              builder: (_, _) => _selectionLayer(),
-            ),
-          ),
-        if (_zoomed)
-          Positioned(
-            right: 16,
-            bottom: 96,
-            child: FloatingActionButton.small(
-              tooltip: 'Fit page',
-              onPressed: () => setState(() {
-                _zoom.value = Matrix4.identity();
-                _zoomed = false;
-              }),
-              child: const Icon(Icons.zoom_out_map),
-            ),
-          ),
-        if (_chrome) ...[_topBar(), _bottomBar()],
-        if (_asking) _aiWindow(),
-      ]);
-    });
+            // A ribbon hanging over a bookmarked page.
+            if (!_chrome &&
+                !widget.store.focusMode &&
+                notes.isBookmarked(book.id, book.page))
+              const Positioned(
+                top: 0,
+                right: 12,
+                child: IgnorePointer(
+                  child: Icon(
+                    Icons.bookmark,
+                    size: 40,
+                    color: Color(0xDDD84B3A),
+                  ),
+                ),
+              ),
+            if (_selection != null)
+              Positioned.fill(
+                child: ListenableBuilder(
+                  listenable: _zoom,
+                  builder: (_, _) => _selectionLayer(),
+                ),
+              ),
+            if (_zoomed)
+              Positioned(
+                right: 16,
+                bottom: 96,
+                child: FloatingActionButton.small(
+                  tooltip: 'Fit page',
+                  onPressed: () => setState(() {
+                    _zoom.value = Matrix4.identity();
+                    _zoomed = false;
+                  }),
+                  child: const Icon(Icons.zoom_out_map),
+                ),
+              ),
+            if (_chrome) ...[_topBar(), _bottomBar()],
+            if (_asking) _aiWindow(),
+          ],
+        );
+      },
+    );
   }
 
   Widget _topBar() {
@@ -637,9 +726,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
             tooltip: notes.isBookmarked(book.id, book.page)
                 ? 'Remove bookmark'
                 : 'Bookmark this page',
-            icon: Icon(notes.isBookmarked(book.id, book.page)
-                ? Icons.bookmark
-                : Icons.bookmark_add_outlined),
+            icon: Icon(
+              notes.isBookmarked(book.id, book.page)
+                  ? Icons.bookmark
+                  : Icons.bookmark_add_outlined,
+            ),
             onPressed: () {
               notes.toggleBookmark(book.id, book.page);
               setState(() {});
@@ -650,17 +741,33 @@ class _ReaderScreenState extends State<ReaderScreen> {
             icon: const Icon(Icons.format_quote),
             onPressed: _showNotes,
           ),
-          IconButton(
-            tooltip: book.rightToLeft
-                ? 'Bound on the right (manga)'
-                : 'Bound on the left',
-            icon: Icon(book.rightToLeft
-                ? Icons.format_textdirection_r_to_l
-                : Icons.format_textdirection_l_to_r),
-            onPressed: () {
-              setState(() => book.rightToLeft = !book.rightToLeft);
-              widget.store.save();
-            },
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'Reading view',
+            icon: const Icon(Icons.chrome_reader_mode_outlined),
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              CheckedPopupMenuItem(
+                value: () => _setFocus(!widget.store.focusMode),
+                checked: widget.store.focusMode,
+                child: const Text('Focus mode'),
+              ),
+              CheckedPopupMenuItem(
+                value: () => setState(() {
+                  widget.store.setPaperMode(!widget.store.paperMode);
+                }),
+                checked: widget.store.paperMode,
+                child: const Text('Paper page'),
+              ),
+              const PopupMenuDivider(),
+              CheckedPopupMenuItem(
+                value: () {
+                  setState(() => book.rightToLeft = !book.rightToLeft);
+                  widget.store.save();
+                },
+                checked: book.rightToLeft,
+                child: const Text('Bound on the right (manga)'),
+              ),
+            ],
           ),
         ],
       ),
@@ -677,26 +784,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
         color: const Color(0xE6000000),
         child: SafeArea(
           top: false,
-          child: Row(children: [
-            Expanded(
-              child: Directionality(
-                textDirection:
-                    book.rightToLeft ? TextDirection.rtl : TextDirection.ltr,
-                child: Slider(
-                  value: book.page.toDouble(),
-                  max: last.toDouble(),
-                  onChanged: book.pageCount > 1
-                      ? (v) => _goTo(v.round())
-                      : null,
+          child: Row(
+            children: [
+              Expanded(
+                child: Directionality(
+                  textDirection: book.rightToLeft
+                      ? TextDirection.rtl
+                      : TextDirection.ltr,
+                  child: Slider(
+                    value: book.page.toDouble(),
+                    max: last.toDouble(),
+                    onChanged: book.pageCount > 1
+                        ? (v) => _goTo(v.round())
+                        : null,
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Text('${book.page + 1} / ${book.pageCount}',
-                  style: const TextStyle(color: Colors.white)),
-            ),
-          ]),
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Text(
+                  '${book.page + 1} / ${book.pageCount}',
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

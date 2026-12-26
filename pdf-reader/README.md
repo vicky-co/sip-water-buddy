@@ -31,6 +31,8 @@ in the spirit of SideBooks. It is a separate Flutter project and shares no code 
 - The AI opens in a floating window over the page: drag it by its header, resize it from the top left corner,
   or shrink it to a bubble. Speak a question (Android's on-device recognition only, Android 12+),
   or tap a ready one.
+- **Reading view** (in the reader's top bar): focus mode keeps the screen on, hides everything but
+  the page and, if you allow it, turns on Do Not Disturb. Paper page draws warm e-reader colours.
 - **Send to Claude app** (Android): opens your question and pages in the installed Claude app, on
   your own Claude plan, with no API key. You choose the pages read or the whole PDF each time.
 - One screen per book lists its highlights, bookmarks and words; tap one to jump there.
