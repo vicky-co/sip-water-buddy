@@ -23,8 +23,7 @@ class OnlineDictionary {
       return await () async {
         final response = await (await client.getUrl(url)).close();
         return (response.statusCode, await utf8.decodeStream(response));
-      }()
-          .timeout(const Duration(seconds: 12));
+      }().timeout(const Duration(seconds: 12));
     } finally {
       client.close(force: true);
     }
@@ -32,8 +31,12 @@ class OnlineDictionary {
 
   /// Empty when Wiktionary has no English entry; throws if it can't be asked.
   Future<List<Entry>> lookup(String word) async {
-    final (status, body) = await _fetch(Uri.https('en.wiktionary.org',
-        '/api/rest_v1/page/definition/${word.replaceAll(' ', '_')}'));
+    final (status, body) = await _fetch(
+      Uri.https(
+        'en.wiktionary.org',
+        '/api/rest_v1/page/definition/${word.replaceAll(' ', '_')}',
+      ),
+    );
     if (status == 404) return const [];
     if (status != 200) throw HttpException('Wiktionary answered $status');
     return parse(word, body);
@@ -63,8 +66,7 @@ class OnlineDictionary {
       'nbsp': ' ', //
     };
     return html
-        .replaceAll(
-            RegExp(r'<(style|script)[^>]*>.*?</\1>', dotAll: true), '')
+        .replaceAll(RegExp(r'<(style|script)[^>]*>.*?</\1>', dotAll: true), '')
         // Sub-senses come as nested lists; keep only the sense itself.
         .replaceAll(RegExp(r'<(ol|ul)[^>]*>.*</\1>', dotAll: true), '')
         .replaceAll(RegExp(r'<[^>]*>'), '')

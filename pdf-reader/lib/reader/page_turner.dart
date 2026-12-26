@@ -197,10 +197,12 @@ class PageTurnerState extends State<PageTurner>
     final speed = v.abs() * (widget.twoPages ? 1 : 2);
     final natural = 180 + 320 * distance / (_page.width * 2);
     final matched = speed > 0 ? 3000 * distance / speed : natural;
-    _settle(to,
-        curve: Curves.easeOutCubic,
-        milliseconds: math.max(140, math.min(natural, matched)).round(),
-        arc: false);
+    _settle(
+      to,
+      curve: Curves.easeOutCubic,
+      milliseconds: math.max(140, math.min(natural, matched)).round(),
+      arc: false,
+    );
   }
 
   /// Turns one page with the full animation (tap or button).
@@ -215,17 +217,20 @@ class PageTurnerState extends State<PageTurner>
     _settle(direction > 0 ? _turned : _rest);
   }
 
-  void _settle(Offset to,
-      {Curve curve = Curves.easeInOutSine,
-      int? milliseconds,
-      bool arc = true}) {
+  void _settle(
+    Offset to, {
+    Curve curve = Curves.easeInOutSine,
+    int? milliseconds,
+    bool arc = true,
+  }) {
     _from = _corner;
     _to = to;
     _curve = curve;
     _arc = arc;
     final travel = (to - _from).distance / (_page.width * 2);
-    _anim.duration =
-        Duration(milliseconds: milliseconds ?? (160 + 420 * travel).round());
+    _anim.duration = Duration(
+      milliseconds: milliseconds ?? (160 + 420 * travel).round(),
+    );
     _anim.forward(from: 0).whenComplete(_finish);
   }
 
@@ -235,13 +240,13 @@ class PageTurnerState extends State<PageTurner>
     // page. A released drag carries straight on from where the finger left it.
     final lift = _arc
         ? math.sin(math.pi * t) *
-            _page.height *
-            0.12 *
-            ((_to.dx - _from.dx).abs() / (_page.width * 2))
+              _page.height *
+              0.12 *
+              ((_to.dx - _from.dx).abs() / (_page.width * 2))
         : 0.0;
     setState(() {
-      _corner = Offset.lerp(_from, _to, t)! +
-          Offset(0, _cornerY == 0 ? lift : -lift);
+      _corner =
+          Offset.lerp(_from, _to, t)! + Offset(0, _cornerY == 0 ? lift : -lift);
     });
   }
 
@@ -275,73 +280,75 @@ class PageTurnerState extends State<PageTurner>
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      _layout(constraints.biggest);
-      final two = widget.twoPages;
-      // The leaf that moves lies between spread `base` and `base + 1`.
-      final base = _direction < 0 ? widget.spread - 1 : widget.spread;
-      final right = two ? base * 2 : base;
-      final ui.Image front, back, under, left;
-      if (two) {
-        front = _img(right);
-        back = turning ? _img(right + 1) : _blank!;
-        under = turning ? _img(right + 2) : _blank!;
-        left = _img(right - 1);
-      } else {
-        front = _img(base);
-        under = turning ? _img(base + 1) : _blank!;
-        back = left = _blank!;
-      }
-      final curl = turning
-          ? CurlGeometry.drag(_page, _cornerY, _corner)
-          : CurlGeometry.flat(_page);
-      final turnDrag = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: _tap,
-        onLongPressStart: widget.onLongPressAt == null
-            ? null
-            : (d) => widget.onLongPressAt!(d.localPosition),
-        onLongPressMoveUpdate: widget.onLongPressDrag == null
-            ? null
-            : (d) => widget.onLongPressDrag!(d.localPosition),
-        child: CustomPaint(
-          size: constraints.biggest,
-          painter: _CurlPainter(
-            shader: widget.shader,
-            spine: _spine,
-            page: _page,
-            curl: curl,
-            images: [front, back, under, left],
-            twoPages: two,
-            rightToLeft: widget.rightToLeft,
-            // Nothing on the right of the last spread of an odd-length book.
-            hideRight: two && !turning && right >= widget.pageCount,
-            hideLeft: two && right == 0,
-            turning: turning,
-          ),
-        ),
-      );
-      return Listener(
-        onPointerDown: (_) => _cancelled = false,
-        onPointerCancel: (_) => _cancelled = true,
-        child: RawGestureDetector(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _layout(constraints.biggest);
+        final two = widget.twoPages;
+        // The leaf that moves lies between spread `base` and `base + 1`.
+        final base = _direction < 0 ? widget.spread - 1 : widget.spread;
+        final right = two ? base * 2 : base;
+        final ui.Image front, back, under, left;
+        if (two) {
+          front = _img(right);
+          back = turning ? _img(right + 1) : _blank!;
+          under = turning ? _img(right + 2) : _blank!;
+          left = _img(right - 1);
+        } else {
+          front = _img(base);
+          under = turning ? _img(base + 1) : _blank!;
+          back = left = _blank!;
+        }
+        final curl = turning
+            ? CurlGeometry.drag(_page, _cornerY, _corner)
+            : CurlGeometry.flat(_page);
+        final turnDrag = GestureDetector(
           behavior: HitTestBehavior.opaque,
-          gestures: {
-            if (widget.canTurn)
-              _TurnRecognizer:
-                  GestureRecognizerFactoryWithHandlers<_TurnRecognizer>(
-                _TurnRecognizer.new,
-                (r) => r
-                  ..dragStartBehavior = DragStartBehavior.down
-                  ..onStart = _dragStart
-                  ..onUpdate = _dragUpdate
-                  ..onEnd = _dragEnd,
-              ),
-          },
-          child: turnDrag,
-        ),
-      );
-    });
+          onTapUp: _tap,
+          onLongPressStart: widget.onLongPressAt == null
+              ? null
+              : (d) => widget.onLongPressAt!(d.localPosition),
+          onLongPressMoveUpdate: widget.onLongPressDrag == null
+              ? null
+              : (d) => widget.onLongPressDrag!(d.localPosition),
+          child: CustomPaint(
+            size: constraints.biggest,
+            painter: _CurlPainter(
+              shader: widget.shader,
+              spine: _spine,
+              page: _page,
+              curl: curl,
+              images: [front, back, under, left],
+              twoPages: two,
+              rightToLeft: widget.rightToLeft,
+              // Nothing on the right of the last spread of an odd-length book.
+              hideRight: two && !turning && right >= widget.pageCount,
+              hideLeft: two && right == 0,
+              turning: turning,
+            ),
+          ),
+        );
+        return Listener(
+          onPointerDown: (_) => _cancelled = false,
+          onPointerCancel: (_) => _cancelled = true,
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.opaque,
+            gestures: {
+              if (widget.canTurn)
+                _TurnRecognizer:
+                    GestureRecognizerFactoryWithHandlers<_TurnRecognizer>(
+                      _TurnRecognizer.new,
+                      (r) => r
+                        ..dragStartBehavior = DragStartBehavior.down
+                        ..onStart = _dragStart
+                        ..onUpdate = _dragUpdate
+                        ..onEnd = _dragEnd,
+                    ),
+            },
+            child: turnDrag,
+          ),
+        );
+      },
+    );
   }
 }
 

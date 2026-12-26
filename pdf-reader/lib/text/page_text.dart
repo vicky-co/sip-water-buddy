@@ -15,8 +15,7 @@ class PageText {
   final String text;
   final List<Rect> boxes;
 
-  static final _wordChar =
-      RegExp(r"[\p{L}\p{M}\p{N}'\u2019-]", unicode: true);
+  static final _wordChar = RegExp(r"[\p{L}\p{M}\p{N}'\u2019-]", unicode: true);
 
   bool _isWord(int i) => _wordChar.hasMatch(text[i]) && !boxes[i].isEmpty;
 
@@ -87,7 +86,8 @@ class PageText {
   String contextFor(int start, int end) {
     final from = math.max(0, start - 60), to = math.min(text.length, end + 60);
     var snippet = textFor(from, to);
-    if (from > 0) snippet = '\u2026${snippet.replaceFirst(RegExp(r'^\S*\s'), '')}';
+    if (from > 0)
+      snippet = '\u2026${snippet.replaceFirst(RegExp(r'^\S*\s'), '')}';
     if (to < text.length) {
       snippet = '${snippet.replaceFirst(RegExp(r'\s\S*$'), '')}\u2026';
     }

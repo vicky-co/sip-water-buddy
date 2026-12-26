@@ -8,7 +8,8 @@ import '../ai/book_chat.dart';
 import '../notes/notes_store.dart';
 import 'book.dart';
 
-enum ShelfSort { recent, title, added }
+/// `custom` is the order the reader has dragged the books into.
+enum ShelfSort { recent, title, added, custom }
 
 /// The shelf: imported PDFs, their covers and reading positions, on disk.
 class LibraryStore extends ChangeNotifier {
@@ -81,6 +82,7 @@ class LibraryStore extends ChangeNotifier {
         'paperMode': _paperMode,
         'columns': _columns,
         'shelfRows': _shelfRows,
+        'sort': _sort.name,
         'aiProvider': _provider.name,
         'aiModels': _models,
       }),
@@ -94,19 +96,38 @@ class LibraryStore extends ChangeNotifier {
   ShelfSort get sort => _sort;
   set sort(ShelfSort value) {
     _sort = value;
-    notifyListeners();
+    _saveSettings();
   }
 
   List<Book> get books {
     int byTitle(Book a, Book b) =>
         a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    if (_sort == ShelfSort.custom) return [..._books];
     return [..._books]..sort(switch (_sort) {
       ShelfSort.title => byTitle,
       ShelfSort.added => (a, b) => b.added.compareTo(a.added),
-      ShelfSort.recent => (a, b) => (b.opened ?? b.added).compareTo(
-        a.opened ?? a.added,
-      ),
+      _ => (a, b) => (b.opened ?? b.added).compareTo(a.opened ?? a.added),
     });
+  }
+
+  /// Puts [moving] where [onto] is, or at the end, and keeps that order.
+  Future<void> move(Iterable<Book> moving, {Book? onto}) {
+    final order = books;
+    final moved = order.where(moving.contains).toList();
+    if (moved.isEmpty || moved.contains(onto)) return Future.value();
+    // Moving forwards lands after the target, moving back before it.
+    final after =
+        onto != null && order.indexOf(moved.first) < order.indexOf(onto);
+    order.removeWhere(moved.contains);
+    order.insertAll(
+      onto == null ? order.length : order.indexOf(onto) + (after ? 1 : 0),
+      moved,
+    );
+    _books
+      ..clear()
+      ..addAll(order);
+    sort = ShelfSort.custom;
+    return save();
   }
 
   Future<void> load() async {
@@ -120,6 +141,10 @@ class LibraryStore extends ChangeNotifier {
         _paperMode = j['paperMode'] == true;
         _columns = j['columns'] as int? ?? 0;
         _shelfRows = j['shelfRows'] as int? ?? 0;
+        _sort = ShelfSort.values.firstWhere(
+          (v) => v.name == j['sort'],
+          orElse: () => ShelfSort.recent,
+        );
         _provider = AiProvider.values.firstWhere(
           (v) => v.name == j['aiProvider'],
           orElse: () => AiProvider.claude,

@@ -26,8 +26,8 @@ class Entry {
 /// behind it for words it does not have.
 class Dictionary {
   Dictionary({AssetBundle? bundle, OnlineDictionary? online})
-      : _bundle = bundle ?? rootBundle,
-        _online = online ?? OnlineDictionary();
+    : _bundle = bundle ?? rootBundle,
+      _online = online ?? OnlineDictionary();
 
   final OnlineDictionary _online;
 
@@ -60,16 +60,19 @@ class Dictionary {
     final key = RegExp('^[a-z]').hasMatch(word) ? word[0] : '_';
     return _shards[key] ??= () async {
       final data = await _bundle.load('assets/dictionary/$key.txt.gz');
-      final bytes =
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      final bytes = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
       return compute(_parse, bytes);
     }();
   }
 
   static Map<String, String> _parse(Uint8List bytes) {
     final out = <String, String>{};
-    for (final line
-        in const LineSplitter().convert(utf8.decode(gzip.decode(bytes)))) {
+    for (final line in const LineSplitter().convert(
+      utf8.decode(gzip.decode(bytes)),
+    )) {
       final cut = line.indexOf('\t\t');
       if (cut > 0) out[line.substring(0, cut)] = line.substring(cut + 2);
     }
@@ -88,10 +91,12 @@ class Dictionary {
     for (final candidate in baseForms(word)) {
       final raw = (await _shard(candidate))[candidate];
       if (raw == null) continue;
-      entries.add(Entry(candidate, [
-        for (final sense in raw.split('\t\t'))
-          Definition(_parts[sense.substring(0, 1)]!, sense.substring(2)),
-      ]));
+      entries.add(
+        Entry(candidate, [
+          for (final sense in raw.split('\t\t'))
+            Definition(_parts[sense.substring(0, 1)]!, sense.substring(2)),
+        ]),
+      );
       if (entries.length == 3) break;
     }
     if (entries.isNotEmpty || !online) return entries;

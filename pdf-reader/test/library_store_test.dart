@@ -1,9 +1,37 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pagely/library/book.dart';
 import 'package:pagely/library/library_store.dart';
 
 void main() {
+  test('a dragged order is kept', () async {
+    final dir = Directory.systemTemp.createTempSync('order');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final pdf = File('${dir.path}/a.pdf')..writeAsStringSync('x');
+    final store = LibraryStore(dir);
+    await store.load();
+    for (final name in ['a', 'b', 'c', 'd']) {
+      await store.add(pdf.path, name: '$name.pdf');
+    }
+    store.sort = ShelfSort.title;
+    List<String> titles(LibraryStore s) => [for (final b in s.books) b.title];
+    Book named(String t) => store.books.firstWhere((b) => b.title == t);
+
+    await store.move([named('a')], onto: named('c'));
+    expect(titles(store), ['b', 'c', 'a', 'd']);
+    await store.move([named('d'), named('a')], onto: named('b'));
+    expect(titles(store), ['a', 'd', 'b', 'c']);
+    await store.move([named('a')]);
+    expect(titles(store), ['d', 'b', 'c', 'a']);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    final again = LibraryStore(dir);
+    await again.load();
+    expect(again.sort, ShelfSort.custom);
+    expect(titles(again), ['d', 'b', 'c', 'a']);
+  });
+
   test('focus mode and paper page are remembered', () async {
     final dir = Directory.systemTemp.createTempSync('modes');
     addTearDown(() => dir.deleteSync(recursive: true));

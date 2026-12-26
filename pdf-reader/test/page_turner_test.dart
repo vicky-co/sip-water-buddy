@@ -7,22 +7,25 @@ import 'package:pagely/reader/page_turner.dart';
 void main() {
   Future<List<int>> pump(WidgetTester tester, {bool rtl = false}) async {
     final program = (await tester.runAsync(
-        () => ui.FragmentProgram.fromAsset('shaders/page_curl.frag')))!;
+      () => ui.FragmentProgram.fromAsset('shaders/page_curl.frag'),
+    ))!;
     final turns = <int>[];
     var spread = 2;
-    await tester.pumpWidget(MaterialApp(
-      home: StatefulBuilder(
-        builder: (context, setState) => PageTurner(
-          pageCount: 6,
-          pageAspect: 0.7,
-          image: (_) => null,
-          spread: spread,
-          shader: program.fragmentShader(),
-          rightToLeft: rtl,
-          onSpreadChanged: (s) => setState(() => turns.add(spread = s)),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => PageTurner(
+            pageCount: 6,
+            pageAspect: 0.7,
+            image: (_) => null,
+            spread: spread,
+            shader: program.fragmentShader(),
+            rightToLeft: rtl,
+            onSpreadChanged: (s) => setState(() => turns.add(spread = s)),
+          ),
         ),
       ),
-    ));
+    );
     return turns;
   }
 
@@ -37,8 +40,11 @@ void main() {
 
   testWidgets('a short, slow drag lets the page fall back', (tester) async {
     final turns = await pump(tester);
-    await tester.timedDrag(find.byType(PageTurner), const Offset(-60, 0),
-        const Duration(seconds: 1));
+    await tester.timedDrag(
+      find.byType(PageTurner),
+      const Offset(-60, 0),
+      const Duration(seconds: 1),
+    );
     await tester.pumpAndSettle();
     expect(turns, isEmpty);
   });

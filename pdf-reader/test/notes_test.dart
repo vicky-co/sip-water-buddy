@@ -15,9 +15,11 @@ PageText layout(List<String> lines) {
     final line = '${lines[row]}\n';
     for (var col = 0; col < line.length; col++) {
       text.write(line[col]);
-      boxes.add(line[col] == '\n'
-          ? Rect.zero
-          : Rect.fromLTWH(col * 0.05, row * 0.1, 0.05, 0.08));
+      boxes.add(
+        line[col] == '\n'
+            ? Rect.zero
+            : Rect.fromLTWH(col * 0.05, row * 0.1, 0.05, 0.08),
+      );
     }
   }
   return PageText(text.toString(), boxes);
@@ -57,8 +59,9 @@ void main() {
     final dictionary = Dictionary();
 
     test('finds base forms of inflected words', () async {
-      Future<List<String>> words(String w) async =>
-          [for (final e in await dictionary.lookup(w)) e.word];
+      Future<List<String>> words(String w) async => [
+        for (final e in await dictionary.lookup(w)) e.word,
+      ];
       expect(await words('Lamps,'), contains('lamp'));
       expect(await words('running'), contains('run'));
       expect(await words('stopped'), contains('stop'));
@@ -80,22 +83,26 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     final store = NotesStore(dir);
     Highlight mark(String id, int start, int end) => Highlight(
-        id: id,
-        page: 2,
-        start: start,
-        end: end,
-        text: id,
-        rects: const [Rect.fromLTRB(0.1, 0.2, 0.3, 0.25)]);
+      id: id,
+      page: 2,
+      start: start,
+      end: end,
+      text: id,
+      rects: const [Rect.fromLTRB(0.1, 0.2, 0.3, 0.25)],
+    );
     await store.toggleBookmark('a', 3);
     await store.addHighlight('a', mark('one', 0, 10));
     await store.addHighlight('a', mark('two', 5, 20)); // replaces "one"
     for (final bookId in ['a', 'a', 'b']) {
-      await store.saveWord(SavedWord(
+      await store.saveWord(
+        SavedWord(
           word: 'tide',
           meanings: const ['noun: a rise of water'],
           bookId: bookId,
           bookTitle: 'Book $bookId',
-          page: 1));
+          page: 1,
+        ),
+      );
     }
 
     final again = NotesStore(dir);

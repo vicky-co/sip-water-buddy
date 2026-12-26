@@ -204,19 +204,23 @@ class TopBoard extends StatelessWidget implements PreferredSizeWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          title,
-                          style: const TextStyle(
-                            fontFamily: 'serif',
-                            fontSize: 30,
-                            color: lettering,
-                            shadows: [
-                              Shadow(
-                                color: Colors.black,
-                                blurRadius: 3,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            title,
+                            style: const TextStyle(
+                              fontFamily: 'serif',
+                              fontSize: 30,
+                              color: lettering,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black,
+                                  blurRadius: 3,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

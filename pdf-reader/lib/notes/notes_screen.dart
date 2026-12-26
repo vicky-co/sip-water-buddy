@@ -25,25 +25,30 @@ class BookNotesScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(title, overflow: TextOverflow.ellipsis),
-          bottom: const TabBar(tabs: [
-            Tab(text: 'Highlights'),
-            Tab(text: 'Bookmarks'),
-            Tab(text: 'Dictionary'),
-          ]),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Highlights'),
+              Tab(text: 'Bookmarks'),
+              Tab(text: 'Dictionary'),
+            ],
+          ),
         ),
         body: ListenableBuilder(
           listenable: notes,
-          builder: (context, _) => TabBarView(children: [
-            _highlights(context),
-            _bookmarks(context),
-            WordList(
-              words: notes.words(bookId: bookId),
-              empty: 'No words saved from this book yet.\n'
-                  'Long-press a word while reading.',
-              onOpen: (w) => Navigator.pop(context, w.page),
-              onDelete: notes.removeWord,
-            ),
-          ]),
+          builder: (context, _) => TabBarView(
+            children: [
+              _highlights(context),
+              _bookmarks(context),
+              WordList(
+                words: notes.words(bookId: bookId),
+                empty:
+                    'No words saved from this book yet.\n'
+                    'Long-press a word while reading.',
+                onOpen: (w) => Navigator.pop(context, w.page),
+                onDelete: notes.removeWord,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -52,8 +57,10 @@ class BookNotesScreen extends StatelessWidget {
   Widget _highlights(BuildContext context) {
     final items = notes.highlights(bookId);
     if (items.isEmpty) {
-      return const _Empty('No highlights yet.\nLong-press a word while reading, '
-          'then drag to cover more.');
+      return const _Empty(
+        'No highlights yet.\nLong-press a word while reading, '
+        'then drag to cover more.',
+      );
     }
     return ListView.separated(
       itemCount: items.length,
@@ -62,7 +69,10 @@ class BookNotesScreen extends StatelessWidget {
         final h = items[i];
         return ListTile(
           leading: Container(
-              width: 6, height: 40, color: highlightColors[h.color]),
+            width: 6,
+            height: 40,
+            color: highlightColors[h.color],
+          ),
           minLeadingWidth: 6,
           title: Text(h.text),
           subtitle: Text('Page ${h.page + 1}'),
@@ -80,22 +90,26 @@ class BookNotesScreen extends StatelessWidget {
   Widget _bookmarks(BuildContext context) {
     final items = notes.bookmarks(bookId);
     if (items.isEmpty) {
-      return const _Empty('No bookmarks yet.\n'
-          'Tap the middle of a page, then the ribbon.');
+      return const _Empty(
+        'No bookmarks yet.\n'
+        'Tap the middle of a page, then the ribbon.',
+      );
     }
-    return ListView(children: [
-      for (final b in items)
-        ListTile(
-          leading: const Icon(Icons.bookmark, color: Color(0xFFD84B3A)),
-          title: Text('Page ${b.page + 1}'),
-          trailing: IconButton(
-            tooltip: 'Remove bookmark',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => notes.toggleBookmark(bookId, b.page),
+    return ListView(
+      children: [
+        for (final b in items)
+          ListTile(
+            leading: const Icon(Icons.bookmark, color: Color(0xFFD84B3A)),
+            title: Text('Page ${b.page + 1}'),
+            trailing: IconButton(
+              tooltip: 'Remove bookmark',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => notes.toggleBookmark(bookId, b.page),
+            ),
+            onTap: () => Navigator.pop(context, b.page),
           ),
-          onTap: () => Navigator.pop(context, b.page),
-        ),
-    ]);
+      ],
+    );
   }
 }
 
@@ -106,11 +120,11 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(message, textAlign: TextAlign.center),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Text(message, textAlign: TextAlign.center),
+    ),
+  );
 }
 
 /// Saved words with their meanings and where they came from.
@@ -142,8 +156,10 @@ class WordList extends StatelessWidget {
             : 'Page ${w.page + 1}';
         return ExpansionTile(
           key: ValueKey('${w.bookId}/${w.word}'),
-          title: Text(w.word,
-              style: const TextStyle(fontWeight: FontWeight.w600)),
+          title: Text(
+            w.word,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
           subtitle: Text(source),
           expandedCrossAxisAlignment: CrossAxisAlignment.start,
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -155,16 +171,24 @@ class WordList extends StatelessWidget {
                 child: Text(m),
               ),
             if (w.context.isNotEmpty)
-              Text(w.context,
-                  style: const TextStyle(fontStyle: FontStyle.italic)),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              if (onOpen != null)
-                TextButton(
+              Text(
+                w.context,
+                style: const TextStyle(fontStyle: FontStyle.italic),
+              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (onOpen != null)
+                  TextButton(
                     onPressed: () => onOpen!(w),
-                    child: const Text('Go to page')),
-              TextButton(
-                  onPressed: () => onDelete(w), child: const Text('Delete')),
-            ]),
+                    child: const Text('Go to page'),
+                  ),
+                TextButton(
+                  onPressed: () => onDelete(w),
+                  child: const Text('Delete'),
+                ),
+              ],
+            ),
           ],
         );
       },

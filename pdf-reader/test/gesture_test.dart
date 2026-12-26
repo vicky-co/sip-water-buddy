@@ -11,27 +11,30 @@ void main() {
 
   Future<void> pump(WidgetTester tester) async {
     final program = (await tester.runAsync(
-        () => ui.FragmentProgram.fromAsset('shaders/page_curl.frag')))!;
+      () => ui.FragmentProgram.fromAsset('shaders/page_curl.frag'),
+    ))!;
     turns = [];
     zoom = TransformationController();
     var spread = 2;
-    await tester.pumpWidget(MaterialApp(
-      home: InteractiveViewer(
-        transformationController: zoom,
-        panEnabled: false,
-        maxScale: 4,
-        child: StatefulBuilder(
-          builder: (context, setState) => PageTurner(
-            pageCount: 6,
-            pageAspect: 0.7,
-            image: (_) => null,
-            spread: spread,
-            shader: program.fragmentShader(),
-            onSpreadChanged: (s) => setState(() => turns.add(spread = s)),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: InteractiveViewer(
+          transformationController: zoom,
+          panEnabled: false,
+          maxScale: 4,
+          child: StatefulBuilder(
+            builder: (context, setState) => PageTurner(
+              pageCount: 6,
+              pageAspect: 0.7,
+              image: (_) => null,
+              spread: spread,
+              shader: program.fragmentShader(),
+              onSpreadChanged: (s) => setState(() => turns.add(spread = s)),
+            ),
           ),
         ),
       ),
-    ));
+    );
   }
 
   Future<void> drag(WidgetTester tester, Offset from, Offset by) async {
@@ -66,8 +69,9 @@ void main() {
     expect(zoom.value.getMaxScaleOnAxis(), greaterThan(1.5));
   });
 
-  testWidgets('pinching with one thumb held still does not turn',
-      (tester) async {
+  testWidgets('pinching with one thumb held still does not turn', (
+    tester,
+  ) async {
     await pump(tester);
     final a = await tester.startGesture(const Offset(520, 300), pointer: 1);
     final b = await tester.startGesture(const Offset(420, 300), pointer: 2);
@@ -91,8 +95,10 @@ void main() {
     }
     await g.cancel();
     await tester.pumpAndSettle();
-    expect(tester.state<PageTurnerState>(find.byType(PageTurner)).turning,
-        isFalse);
+    expect(
+      tester.state<PageTurnerState>(find.byType(PageTurner)).turning,
+      isFalse,
+    );
     expect(turns, isEmpty);
   });
 }

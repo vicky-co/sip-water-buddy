@@ -27,9 +27,12 @@ class CurlGeometry {
 
     final limit = math.min(reachTo(cornerY), reachTo(page.height - cornerY));
     final radius = math.max(
-        0.0,
-        math.min(page.width * 0.09,
-            math.min(length, 2 * limit - length) / math.pi));
+      0.0,
+      math.min(
+        page.width * 0.09,
+        math.min(length, 2 * limit - length) / math.pi,
+      ),
+    );
     // Paper beyond the axis, so that the corner lands exactly on the target.
     final beyond = (length + math.pi * radius) / 2;
     return CurlGeometry(corner - normal * beyond, normal, radius);
