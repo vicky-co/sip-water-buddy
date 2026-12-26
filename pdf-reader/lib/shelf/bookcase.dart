@@ -1,55 +1,57 @@
-// The wooden parts of the library, painted so that no image files are needed.
+// The wooden parts of the library.
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 const bookcaseRowHeight = 204.0;
 const bookcaseSide = 14.0; // width of each upright
 const shelfFront = 30.0; // height of a shelf's front edge
 const _shelfDepth = 14.0; // how much of a shelf's top can be seen
 
-/// A board of walnut: a base tone with grain running along it.
+/// The two textures, painted by tool/build_wood.py.
+class Wood {
+  const Wood(this.panel, this.board);
+
+  final ui.Image panel, board;
+
+  static Future<Wood>? _loading;
+
+  static Future<Wood> load() => _loading ??= () async {
+    Future<ui.Image> image(String name) async {
+      final bytes = await rootBundle.load('assets/wood/$name.jpg');
+      return decodeImageFromList(bytes.buffer.asUint8List());
+    }
+
+    return Wood(await image('panel'), await image('board'));
+  }();
+}
+
+/// Covers [area] with [texture] at half size, laid from [origin].
 void _wood(
   Canvas canvas,
   Rect area,
-  int seed, {
-  Color tone = const Color(0xFF5C3A26),
+  ui.Image? texture, {
+  Offset origin = Offset.zero,
   bool upright = false,
 }) {
-  canvas.save();
-  canvas.clipRect(area);
-  canvas.drawRect(area, Paint()..color = tone);
-  if (upright) {
-    canvas.translate(area.right, area.top);
-    canvas.rotate(math.pi / 2);
-    area = Rect.fromLTWH(0, 0, area.height, area.width);
-  }
-  final random = math.Random(seed);
-  final lines = (area.height / 2.5).ceil();
-  for (var i = 0; i < lines; i++) {
-    final y = area.top + random.nextDouble() * area.height;
-    final path = Path()..moveTo(area.left, y);
-    for (var x = area.left; x < area.right; x += 90) {
-      path.quadraticBezierTo(
-        x + 45,
-        y + random.nextDouble() * 5 - 2.5,
-        x + 90,
-        y + random.nextDouble() * 2 - 1,
+  final paint = Paint()..color = const Color(0xFF4A2A18);
+  if (texture != null) {
+    final place = Matrix4.translationValues(origin.dx, origin.dy, 0);
+    if (upright) place.rotateZ(math.pi / 2);
+    place.scaleByDouble(0.5, 0.5, 1, 1);
+    paint
+      ..color = Colors.black
+      ..filterQuality = FilterQuality.medium
+      ..shader = ImageShader(
+        texture,
+        TileMode.repeated,
+        TileMode.repeated,
+        place.storage,
       );
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.5 + random.nextDouble() * 1.3
-        ..color =
-            (random.nextInt(4) == 0
-                    ? const Color(0xFFB98A62)
-                    : const Color(0xFF1C0D05))
-                .withValues(alpha: 0.10 + random.nextDouble() * 0.20),
-    );
   }
-  canvas.restore();
+  canvas.drawRect(area, paint);
 }
 
 /// Darkness fading away from one edge of [area].
@@ -70,18 +72,21 @@ void _shade(Canvas canvas, Rect area, Alignment from, double strength) {
 
 /// One compartment of the case: its back, its shelf and the two uprights.
 class CompartmentPainter extends CustomPainter {
-  const CompartmentPainter(this.row);
+  const CompartmentPainter(this.row, this.wood);
 
   final int row; // so that no two boards have the same grain
+  final Wood? wood; // flat colour until it has loaded
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
     final front = h - shelfFront, back = front - _shelfDepth;
 
-    // The back of the case, in shadow under the shelf above.
+    // The back of the case. Its planks run on from one compartment to the
+    // next.
     final panel = Rect.fromLTRB(0, 0, w, front);
-    _wood(canvas, panel, row * 4, tone: const Color(0xFF432A1C));
+    _wood(canvas, panel, wood?.panel, origin: Offset(0, -row * h));
+    canvas.drawRect(panel, Paint()..color = const Color(0x40000000));
     _shade(canvas, Rect.fromLTWH(0, 0, w, 46), Alignment.topCenter, 0.38);
     _shade(
       canvas,
@@ -106,13 +111,14 @@ class CompartmentPainter extends CustomPainter {
     canvas.save();
     canvas.clipPath(top);
     final surface = Rect.fromLTRB(0, back, w, front);
-    _wood(canvas, surface, row * 4 + 1, tone: const Color(0xFF75492F));
+    _wood(canvas, surface, wood?.board, origin: Offset(row * 137, back));
+    canvas.drawRect(surface, Paint()..color = const Color(0x1FFFE0B8));
     _shade(canvas, surface, Alignment.topCenter, 0.28);
     canvas.restore();
 
     // Its front edge, catching the light along the top.
     final edge = Rect.fromLTRB(0, front, w, h);
-    _wood(canvas, edge, row * 4 + 2);
+    _wood(canvas, edge, wood?.board, origin: Offset(row * -211, front - 22));
     _shade(canvas, edge, Alignment.bottomCenter, 0.2);
     canvas.drawRect(
       Rect.fromLTWH(0, front, w, 1.5),
@@ -125,7 +131,13 @@ class CompartmentPainter extends CustomPainter {
 
     for (final x in [0.0, w - bookcaseSide]) {
       final side = Rect.fromLTWH(x, 0, bookcaseSide, h);
-      _wood(canvas, side, row * 4 + 3, upright: true);
+      _wood(
+        canvas,
+        side,
+        wood?.board,
+        origin: Offset(x + 40, -row * h),
+        upright: true,
+      );
       _shade(
         canvas,
         side,
@@ -140,5 +152,6 @@ class CompartmentPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(CompartmentPainter old) => old.row != row;
+  bool shouldRepaint(CompartmentPainter old) =>
+      old.row != row || old.wood != wood;
 }

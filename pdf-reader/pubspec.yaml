@@ -64,6 +64,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/dictionary/
+    - assets/wood/
   shaders:
     - shaders/page_curl.frag
 

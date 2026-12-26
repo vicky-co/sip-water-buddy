@@ -23,7 +23,16 @@ class ShelfScreen extends StatefulWidget {
 
 class _ShelfScreenState extends State<ShelfScreen> {
   bool _importing = false;
+  Wood? _wood;
   LibraryStore get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    Wood.load().then((wood) {
+      if (mounted) setState(() => _wood = wood);
+    });
+  }
 
   Future<void> _import() async {
     final files = await FilePicker.pickFiles(
@@ -255,6 +264,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
               itemCount: rows,
               itemBuilder: (context, row) => _Shelf(
                 row: row,
+                wood: _wood,
                 children: [
                   for (var i = row * columns; i < (row + 1) * columns; i++)
                     i < books.length
@@ -305,7 +315,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
 /// A compartment of books, each named on the shelf's front edge.
 class _Shelf extends StatelessWidget {
-  const _Shelf({required this.row, required this.children});
+  const _Shelf({required this.row, required this.wood, required this.children});
+
+  final Wood? wood;
 
   final int row;
   final List<_BookCover?> children;
@@ -324,7 +336,7 @@ class _Shelf extends StatelessWidget {
     );
     return RepaintBoundary(
       child: CustomPaint(
-        painter: CompartmentPainter(row),
+        painter: CompartmentPainter(row, wood),
         child: Column(
           children: [
             Expanded(child: across((book) => book)),
@@ -346,6 +358,9 @@ class _Shelf extends StatelessWidget {
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFFEAD7BD),
+                          shadows: [
+                            Shadow(color: Color(0xE6000000), blurRadius: 3),
+                          ],
                         ),
                       ),
                     ),
