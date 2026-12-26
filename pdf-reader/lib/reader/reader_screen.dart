@@ -223,12 +223,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Future<void> _load(int index) async {
     if (!_loading.add(index)) return;
     final target = _target;
+    final view = _view;
+    final content = _contentOf(index);
+    final shown = _shownOf(index);
     final image = await _pdf!
-        .render(index, target.width, target.height)
+        .render(
+          index,
+          target.width * shown.width / view.width,
+          target.height * shown.height / view.height,
+          part: Rect.fromLTRB(
+            (shown.left - content.left) / content.width,
+            (shown.top - content.top) / content.height,
+            (shown.right - content.left) / content.width,
+            (shown.bottom - content.top) / content.height,
+          ),
+        )
         .catchError((Object _) => null);
     _loading.remove(index);
     if (image == null) return;
-    if (!mounted || target != _target) return image.dispose();
+    if (!mounted || target != _target || view != _view) return image.dispose();
     setState(() {
       _pages.remove(index)?.dispose();
       _pages[index] = image;
@@ -242,6 +255,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// Where the page's own content lies on its leaf.
   Rect _contentOf(int index) => fitInSheet(_pdf!.aspectOf(index), _sheetAspect);
 
+  static const _whole = Rect.fromLTWH(0, 0, 1, 1);
+
+  /// The part of every leaf on show: all of it, or the section set.
+  Rect get _view => book.area ?? _whole;
+
+  /// The part of the view that the page's content reaches.
+  Rect _shownOf(int index) {
+    final shown = _view.intersect(_contentOf(index));
+    // A page of another shape may miss the section altogether.
+    return shown.width > 0.01 && shown.height > 0.01
+        ? shown
+        : _contentOf(index);
+  }
+
   /// The page image with its highlights, so that they curl with the paper,
   /// on white margins if its shape differs from the rest of the book.
   ui.Image? _image(int index) {
@@ -254,12 +281,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
         .where((h) => h.page == index)
         .toList();
     final content = _contentOf(index);
-    final odd = content.width < 0.99 || content.height < 0.99;
+    final view = _view;
+    final shown = _shownOf(index);
+    final wide = shown.width / view.width, tall = shown.height / view.height;
+    final odd = wide < 0.99 || tall < 0.99;
     if (marks.isEmpty && !odd) return base;
 
-    final width = (base.width / content.width).round();
-    final height = (base.height / content.height).round();
-    final at = Offset(content.left * width, content.top * height);
+    final width = (base.width / wide).round();
+    final height = (base.height / tall).round();
+    final at = Offset(
+      (shown.left - view.left) / view.width * width,
+      (shown.top - view.top) / view.height * height,
+    );
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)
       ..drawColor(Colors.white, BlendMode.src)
@@ -270,13 +303,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ..color = highlightColors[h.color]
         ..blendMode = BlendMode.multiply;
       for (final r in h.rects) {
+        double x(double f) =>
+            (content.left + f * content.width - view.left) / view.width * width;
+        double y(double f) =>
+            (content.top + f * content.height - view.top) /
+            view.height *
+            height;
         canvas.drawRect(
-          Rect.fromLTRB(
-            r.left * base.width,
-            r.top * base.height,
-            r.right * base.width,
-            r.bottom * base.height,
-          ).shift(at),
+          Rect.fromLTRB(x(r.left), y(r.top), x(r.right), y(r.bottom)),
           paint,
         );
       }
@@ -309,9 +343,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Offset _onPage(int page, Rect leaf, Offset position) {
     final c = _contentOf(page);
     final p = position - leaf.topLeft;
+    final view = _view;
     return Offset(
-      (p.dx / leaf.width - c.left) / c.width,
-      (p.dy / leaf.height - c.top) / c.height,
+      (view.left + p.dx / leaf.width * view.width - c.left) / c.width,
+      (view.top + p.dy / leaf.height * view.height - c.top) / c.height,
     );
   }
 
@@ -529,8 +564,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _zoom.value,
       page.topLeft +
           Offset(
-            (c.left + x * c.width) * page.width,
-            (c.top + y * c.height) * page.height,
+            (c.left + x * c.width - _view.left) / _view.width * page.width,
+            (c.top + y * c.height - _view.top) / _view.height * page.height,
           ),
     );
     final selected = s.text.textFor(s.start, s.end);
@@ -557,6 +592,53 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _goTo(int page) {
     _clearSelection();
     setState(() => book.page = page.clamp(0, book.pageCount - 1));
+    widget.store.save();
+  }
+
+  /// Makes what is zoomed in on the section every page opens at.
+  void _setSection(Size screen) {
+    final seen = Rect.fromPoints(
+      _zoom.toScene(Offset.zero),
+      _zoom.toScene(screen.bottomRight(Offset.zero)),
+    );
+    // In a spread, the page that fills most of the screen.
+    Rect? leaf, part;
+    var most = 0.0;
+    for (final rect in _turner.currentState!.pageRects().values) {
+      final common = rect.intersect(seen);
+      if (common.width <= 0 || common.height <= 0) continue;
+      if (common.width * common.height <= most) continue;
+      most = common.width * common.height;
+      leaf = rect;
+      part = common;
+    }
+    if (leaf == null || part == null) return;
+    final view = _view;
+    _showSection(
+      Rect.fromLTWH(
+        view.left + (part.left - leaf.left) / leaf.width * view.width,
+        view.top + (part.top - leaf.top) / leaf.height * view.height,
+        part.width / leaf.width * view.width,
+        part.height / leaf.height * view.height,
+      ),
+    );
+    _say('Every page now opens here. Tap the middle to change.');
+  }
+
+  /// [section] is null to go back to whole pages.
+  void _showSection(Rect? section) {
+    _clearSelection();
+    setState(() {
+      book.area = section;
+      for (final image in [..._pages.values, ..._marked.values]) {
+        image.dispose();
+      }
+      _pages.clear();
+      _marked.clear();
+      _loading.clear();
+      _zoom.value = Matrix4.identity();
+      _zoomed = false;
+    });
     widget.store.save();
   }
 
@@ -604,7 +686,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Widget _reader() {
     return LayoutBuilder(
       builder: (context, box) {
-        final two = box.maxWidth > box.maxHeight;
+        // A set section is read a page at a time.
+        final two = box.maxWidth > box.maxHeight && book.area == null;
         final dpr = MediaQuery.devicePixelRatioOf(context);
         // Rendered above screen resolution so pinch zoom stays readable.
         final target = Size(
@@ -646,7 +729,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   child: PageTurner(
                     key: _turner,
                     pageCount: book.pageCount,
-                    pageAspect: _sheetAspect,
+                    pageAspect: _sheetAspect * _view.width / _view.height,
                     image: _image,
                     spread: PageTurner.spreadOfPage(book.page, two),
                     onSpreadChanged: (s) =>
@@ -686,20 +769,41 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   builder: (_, _) => _selectionLayer(),
                 ),
               ),
-            if (_zoomed)
+            if (_chrome) ...[_topBar(), _bottomBar()],
+            if (_zoomed || (_chrome && book.area != null))
               Positioned(
                 right: 16,
                 bottom: 96,
-                child: FloatingActionButton.small(
-                  tooltip: 'Fit page',
-                  onPressed: () => setState(() {
-                    _zoom.value = Matrix4.identity();
-                    _zoomed = false;
-                  }),
-                  child: const Icon(Icons.zoom_out_map),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: 10,
+                  children: [
+                    if (_zoomed) ...[
+                      FloatingActionButton.small(
+                        heroTag: null,
+                        tooltip: 'Fit page',
+                        onPressed: () => setState(() {
+                          _zoom.value = Matrix4.identity();
+                          _zoomed = false;
+                        }),
+                        child: const Icon(Icons.zoom_out_map),
+                      ),
+                      FloatingActionButton.extended(
+                        heroTag: null,
+                        onPressed: () => _setSection(box.biggest),
+                        icon: const Icon(Icons.push_pin_outlined),
+                        label: const Text('Set zoom'),
+                      ),
+                    ] else
+                      FloatingActionButton.extended(
+                        heroTag: null,
+                        onPressed: () => _showSection(null),
+                        icon: const Icon(Icons.zoom_out_map),
+                        label: const Text('Full page'),
+                      ),
+                  ],
                 ),
               ),
-            if (_chrome) ...[_topBar(), _bottomBar()],
             if (_asking) _aiWindow(),
           ],
         );
@@ -758,6 +862,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 checked: widget.store.paperMode,
                 child: const Text('Paper page'),
               ),
+              if (book.area != null)
+                PopupMenuItem(
+                  value: () => _showSection(null),
+                  child: const Text('Clear set zoom'),
+                ),
               const PopupMenuDivider(),
               CheckedPopupMenuItem(
                 value: () {

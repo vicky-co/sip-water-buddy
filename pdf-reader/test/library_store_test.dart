@@ -1,10 +1,25 @@
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pagely/library/book.dart';
 import 'package:pagely/library/library_store.dart';
 
 void main() {
+  test('a set section is kept with the book', () {
+    final book = Book(id: '1', title: 't');
+    expect(Book.fromJson(book.toJson()).area, isNull);
+    book.area = const Rect.fromLTRB(0.1, 0.2, 0.6, 0.5);
+    expect(Book.fromJson(book.toJson()).area, book.area);
+    expect(
+      Book.fromJson({
+        ...book.toJson(),
+        'area': [1, 1, 0, 0],
+      }).area,
+      isNull,
+    );
+  });
+
   test('a dragged order is kept', () async {
     final dir = Directory.systemTemp.createTempSync('order');
     addTearDown(() => dir.deleteSync(recursive: true));

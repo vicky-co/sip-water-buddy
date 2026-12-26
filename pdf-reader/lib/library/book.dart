@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 class Book {
   Book({
     required this.id,
@@ -5,6 +7,7 @@ class Book {
     this.pageCount = 0,
     this.page = 0,
     this.rightToLeft = false,
+    this.area,
     DateTime? added,
     this.opened,
     Set<int>? read,
@@ -17,6 +20,15 @@ class Book {
     pageCount: j['pageCount'] as int? ?? 0,
     page: j['page'] as int? ?? 0,
     rightToLeft: j['rtl'] as bool? ?? false,
+    area: switch (j['area']) {
+      [num l, num t, num r, num b] when r > l && b > t => Rect.fromLTRB(
+        l.toDouble(),
+        t.toDouble(),
+        r.toDouble(),
+        b.toDouble(),
+      ),
+      _ => null,
+    },
     added: DateTime.tryParse(j['added'] as String? ?? ''),
     opened: DateTime.tryParse(j['opened'] as String? ?? ''),
     // Books read before pages were tracked count up to where they were.
@@ -33,6 +45,10 @@ class Book {
   int pageCount;
   int page;
   bool rightToLeft;
+
+  /// The section every page is shown zoomed to, as fractions of the page, or
+  /// null for whole pages.
+  Rect? area;
   final DateTime added;
   DateTime? opened;
 
@@ -48,6 +64,7 @@ class Book {
     'pageCount': pageCount,
     'page': page,
     'rtl': rightToLeft,
+    if (area case final a?) 'area': [a.left, a.top, a.right, a.bottom],
     'read': read.toList()..sort(),
     'added': added.toIso8601String(),
     if (opened != null) 'opened': opened!.toIso8601String(),

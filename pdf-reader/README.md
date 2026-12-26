@@ -33,6 +33,7 @@ in the spirit of SideBooks. It is a separate Flutter project and shares no code 
   or tap a ready one.
 - **Reading view** (in the reader's top bar): focus mode keeps the screen on, hides everything but
   the page and, if you allow it, turns on Do Not Disturb. Paper page draws warm e-reader colours.
+- **Set zoom**: pinch into part of a page and set it; every page of that book then opens there.
 - **Shelf**: hold a book and drag it to rearrange, or hold and let go to select several.
 - **Send to Claude app** (Android): opens your question and pages in the installed Claude app, on
   your own Claude plan, with no API key. You choose the pages read or the whole PDF each time.

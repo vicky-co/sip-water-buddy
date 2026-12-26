@@ -21,16 +21,24 @@ class PdfSource {
     return page.width / page.height;
   }
 
-  /// The page fitted inside [width] x [height] pixels, on white.
-  Future<ui.Image?> render(int index, double width, double height) async {
+  /// The page, or the [part] of it given as fractions, fitted inside
+  /// [width] x [height] pixels, on white.
+  Future<ui.Image?> render(
+    int index,
+    double width,
+    double height, {
+    ui.Rect part = const ui.Rect.fromLTWH(0, 0, 1, 1),
+  }) async {
     final page = _doc.pages[index];
-    final scale = width / page.width < height / page.height
-        ? width / page.width
-        : height / page.height;
+    final across = width / (page.width * part.width);
+    final down = height / (page.height * part.height);
+    final scale = across < down ? across : down;
     final w = page.width * scale, h = page.height * scale;
     final raw = await page.render(
-      width: w.round(),
-      height: h.round(),
+      x: (part.left * w).round(),
+      y: (part.top * h).round(),
+      width: (part.width * w).round(),
+      height: (part.height * h).round(),
       fullWidth: w,
       fullHeight: h,
       backgroundColor: 0xffffffff,
