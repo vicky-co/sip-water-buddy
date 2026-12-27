@@ -1,4 +1,4 @@
-# Pagely
+# Emberleaf
 
 A PDF reader for Android and iOS with a bookshelf home screen and a page curl that follows your finger,
 in the spirit of SideBooks. It is a separate Flutter project and shares no code with Sip Water Buddy.

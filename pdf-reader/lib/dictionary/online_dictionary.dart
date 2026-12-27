@@ -17,7 +17,7 @@ class OnlineDictionary {
 
   static Future<(int, String)> _get(Uri url) async {
     final client = HttpClient()
-      ..userAgent = 'Pagely/1.0 (PDF reader app)'
+      ..userAgent = 'Emberleaf/1.0 (PDF reader app)'
       ..connectionTimeout = const Duration(seconds: 8);
     try {
       return await () async {

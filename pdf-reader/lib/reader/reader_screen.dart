@@ -141,7 +141,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         title: const Text('Silence notifications too?'),
         content: const Text(
           'Focus mode can turn on Do Not Disturb while you read, and off '
-          'again when you leave. Allow Pagely on the next screen.',
+          'again when you leave. Allow Emberleaf on the next screen.',
         ),
         actions: [
           TextButton(

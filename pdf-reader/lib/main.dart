@@ -46,7 +46,7 @@ class PagelyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Pagely',
+      title: 'Emberleaf',
       debugShowCheckedModeBanner: false,
       theme: theme,
       home: ShelfScreen(store: store),

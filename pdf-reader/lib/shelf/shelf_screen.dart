@@ -217,7 +217,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
     } else if (choice == 'layout') {
       _chooseLayout();
     } else {
-      showLicensePage(context: context, applicationName: 'Pagely');
+      showLicensePage(context: context, applicationName: 'Emberleaf');
     }
   }
 
