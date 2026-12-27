@@ -1,4 +1,4 @@
-package com.pagely.pagely
+package com.emberleaf.reader
 
 import android.Manifest
 import android.app.NotificationManager
